@@ -12,6 +12,10 @@ on:
         description: 'Real Instagram test: up to 2 public post addresses, separated by a space (empty = none)'
         required: false
         default: ''
+      quick:
+        description: 'Quick run: skip the download tests (leave empty for the full run)'
+        required: false
+        default: ''
       runner:
         description: 'macOS runner label (default macos-26)'
         required: false
@@ -118,6 +122,7 @@ jobs:
       - name: Simulator screen test
         env:
           IG_URLS: ${{ github.event.inputs.ig_urls }}
+          QUICK: ${{ github.event.inputs.quick }}
         run: bash scripts/ci-sim-test.sh
       - name: Share sheet in the simulator, one try with XCUITest and Photos (only with [uitest] in the commit message)
         if: always() && (contains(github.event.head_commit.message, '[uitest]') || github.event.inputs.uitest == 'true')

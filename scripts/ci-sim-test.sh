@@ -74,8 +74,10 @@ fi
 # The picture download path (picture, carousel of 5, video with 302, 61 MB file with a restart, a failing picture and
 # "Try again", an app end in the middle of a download, network off and on, real Instagram when IG_URLS is set)
 export PATH="$PATH:$HOME/.maestro/bin"
-bash scripts/ci-download-tests.sh "$UDID" "$GROUP_DIR" "$BUNDLE" || STATUS=1
-collect_state "$GROUP_DIR" afterdownload
+if [ -z "${QUICK:-}" ]; then
+  bash scripts/ci-download-tests.sh "$UDID" "$GROUP_DIR" "$BUNDLE" || STATUS=1
+  collect_state "$GROUP_DIR" afterdownload
+fi
 
 # Dark appearance: a screen picture check of the plain text (scripts/dark-check.py)
 xcrun simctl terminate "$UDID" "$BUNDLE" || true
@@ -93,6 +95,8 @@ run_flow selftest .maestro/selftest.yaml || STATUS=1
 # M3b screens (gallery, Import Center, import): results are informational in this run, read from out/maestro-status.txt
 xcrun simctl terminate "$UDID" "$BUNDLE" || true
 run_flow gallery .maestro/gallery.yaml || true
+collect_state "$GROUP_DIR" aftergallery
+xcrun simctl spawn "$UDID" log show --last 20m --style compact --predicate 'process == "TEARSHEETCollector"' 2>/dev/null | grep -v -E "BoardServices|XPCErrors|SecTrust|dt.xctest" | tail -300 > out/applog-gallery-full.txt || true
 run_flow links .maestro/links.yaml || true
 run_flow import .maestro/import.yaml || true
 
