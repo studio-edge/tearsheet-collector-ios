@@ -10,7 +10,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "net.studioedge.tearsheet.collector",
-      "buildNumber": "7",
+      "buildNumber": "8",
       "entitlements": {
         "com.apple.security.application-groups": [
           "group.net.studioedge.tearsheet.collector"
