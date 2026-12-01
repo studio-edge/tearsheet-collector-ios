@@ -27,7 +27,8 @@ export function VideoView({ uri, poster, durationText }: { uri: string; poster?:
 /** Fast list for thousands of tiles (FlashList). Same props as FlatList for the ones the gallery uses. */
 export function TileList<T>(props: FlatListProps<T>) {
   const { data, renderItem, keyExtractor, numColumns, ...rest } = props as unknown as Record<string, unknown>;
-  return <FlashList data={data as T[]} renderItem={renderItem as never} keyExtractor={keyExtractor as never} numColumns={numColumns as number | undefined} {...(rest as object)} />;
+  // keyboardShouldPersistTaps: with a search field focused, the first tap on a tile must open it (not only close the keyboard)
+  return <FlashList keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" data={data as T[]} renderItem={renderItem as never} keyExtractor={keyExtractor as never} numColumns={numColumns as number | undefined} {...(rest as object)} />;
 }
 
 export async function readClipboardText(): Promise<string> {

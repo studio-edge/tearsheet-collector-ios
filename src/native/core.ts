@@ -25,6 +25,13 @@ export function recordFolderTime(name: string): number {
   return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6])).getTime() : 0;
 }
 
+/** fetch with a time limit: a call that never answers must not block the queue for ever (a stuck tick stops all later ticks). */
+export function timedFetch(url: string, init?: Record<string, unknown>, ms = 45_000): Promise<Response> {
+  const ac = new AbortController();
+  const t = setTimeout(() => ac.abort(), ms);
+  return fetch(url, { ...(init ?? {}), signal: ac.signal } as RequestInit).finally(() => clearTimeout(t));
+}
+
 export function uuid4(): string {
   const hex = '0123456789abcdef';
   let out = '';
@@ -59,6 +66,7 @@ export class AppCore {
   lastRun = '';
   lastError: string | null = null;
   busy = false;
+  private busySince = 0;
   queue: Queue;
   private listeners = new Set<() => void>();
   private installId = '';
@@ -72,7 +80,7 @@ export class AppCore {
     const env: QueueEnv = {
       kv: this.kv,
       files: nativeFiles,
-      fetch: (url, init) => fetch(this.rewrite(url), init) as unknown as ReturnType<QueueEnv['fetch']>,
+      fetch: (url, init) => timedFetch(this.rewrite(url), init) as unknown as ReturnType<QueueEnv['fetch']>,
       client: () => this.client(),
       now: () => Date.now(),
       uuid: uuid4,
@@ -161,7 +169,7 @@ export class AppCore {
 
   client(): InboxClient | null {
     if (!this.pairing || !this.token) return null;
-    return new InboxClient(this.pairing.serverUrl, this.token, (u, i) => fetch(u, i) as never, this.uploader, nativeFiles);
+    return new InboxClient(this.pairing.serverUrl, this.token, (u, i) => timedFetch(u, i) as never, this.uploader, nativeFiles);
   }
 
   /** The extension reads settings.json and catalog.json from the App Group. */
@@ -201,7 +209,7 @@ export class AppCore {
     const parsed = parsePairingText(text);
     if ('error' in parsed) return { ok: false, message: parsed.error };
     const serverUrl = (serverOverride || parsed.serverUrl).replace(/\/+$/, '');
-    const anon = new InboxClient(serverUrl, null, (u, i) => fetch(u, i) as never);
+    const anon = new InboxClient(serverUrl, null, (u, i) => timedFetch(u, i) as never);
     try {
       const r = await anon.pair({
         code: parsed.code,
@@ -294,8 +302,10 @@ export class AppCore {
 
   /** One round: ingest, send, read the status feed. Safe to call often. */
   async tick(): Promise<void> {
-    if (this.busy) return;
+    // a tick that has run for more than 10 minutes is taken as stuck: start a new one
+    if (this.busy && Date.now() - this.busySince < 600_000) return;
     this.busy = true;
+    this.busySince = Date.now();
     this.emit();
     try {
       await this.ingest();

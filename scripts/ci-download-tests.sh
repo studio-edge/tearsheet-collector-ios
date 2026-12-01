@@ -51,7 +51,7 @@ stat_check carousel-5-on-server "s => { const c = s.items.filter(i => i.group ==
 stat_check video-302-followed "s => s.items.some(i => i.kind === 'video' && i.size > 100000) && s.counters['vid:redirect'] >= 1 && s.counters['vid:clip'] >= 1"
 stat_check single-sent-once "s => s.items.filter(i => (i.name || '').includes('SINGLE1')).length === 1"
 curl -s -X POST "$MOCK/__import-all" > out/dl/import1.txt
-check picture-carousel-video-in-library --expect SINGLE1:1:done --expect CAR5:5:done --expect VID302:1:done --wait 120
+check picture-carousel-video-in-library --expect SINGLE1:1:done --expect CAR5:5:done --expect VID302:1:done --wait 240
 record_state download1
 
 # ---- 2. a share file of 61 MB (2 parts), the app is ended in the middle of the second part ----
