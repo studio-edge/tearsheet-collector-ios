@@ -1,0 +1,13 @@
+appId: net.studioedge.tearsheet.collector
+---
+- launchApp
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "Pair with the pasted text"
+- tapOn: "tscollector://pair?..."
+- inputText: "tscollector://pair?v=1&s=http%3A%2F%2F127.0.0.1%3A47999&c=GOODCODE"
+- tapOn: "Pair with the pasted text"
+- extendedWaitUntil:
+    visible: "Paired as Test Person"
+    timeout: 30000
+- takeScreenshot: paired

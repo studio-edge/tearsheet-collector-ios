@@ -1,0 +1,15 @@
+appId: net.studioedge.tearsheet.collector
+---
+# Import Center: a batch of messy text with 5 links, one double (so 5 are added).
+- launchApp
+- tapOn: "Links"
+- assertVisible: "Import Center"
+- tapOn: "paste links here"
+- inputText: "first https://example.org/a then (https://example.org/b) and https://example.org/c, again https://www.example.org/c/ plus https://example.org/offline-on-purpose and https://example.org/d"
+- tapOn: "Add links"
+- assertVisible: "5 link.*added.*joined.*"
+- assertVisible: "5 link.*:.*"
+- takeScreenshot: links-added
+- scrollUntilVisible:
+    element: "Remove"
+- takeScreenshot: links-rows

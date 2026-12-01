@@ -1,0 +1,126 @@
+name: ios
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Cheap checks on Linux. They fail fast, before a macOS minute is used.
+  check:
+    if: github.repository_owner == 'studio-edge' && github.actor == 'studio-edge'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Expo prebuild (iOS, generates the Xcode project with the Swift extension)
+        run: npx expo prebuild --platform ios --no-install
+      - name: Show the generated extension target
+        run: |
+          find ios -maxdepth 3 \( -name '*.entitlements' -o -name 'Info.plist' -o -name '*.xcodeproj' \) | sort
+          grep -c "TearsheetShare" ios/*.xcodeproj/project.pbxproj
+      - name: The local native module is found by autolinking (informational; the macOS build is the proof)
+        continue-on-error: true
+        run: |
+          npx expo-modules-autolinking resolve --platform apple --json > autolink.json || true
+          head -c 300 autolink.json; echo
+          grep -c TearsheetBackgroundModule autolink.json || true
+      - name: Swift syntax check (swiftc -parse, no compile; imports are not resolved)
+        run: |
+          docker run --rm -v "$PWD:/src" swift:6.0 sh -c 'cd /src && swiftc -parse targets/share/*.swift && swiftc -parse targets/safari/*.swift && swiftc -parse modules/tearsheet-background/ios/*.swift && echo swift-parse-ok'
+
+  # macOS minutes are scarce. Start only by hand (workflow_dispatch) or with [mac] in the commit message.
+  ios:
+    needs: check
+    if: github.repository_owner == 'studio-edge' && github.actor == 'studio-edge' && (github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[mac]')))
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx expo prebuild --platform ios --no-install
+      - name: Cache Pods and CocoaPods downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ios/Pods
+            ~/Library/Caches/CocoaPods
+          key: pods-v2-${{ runner.os }}-${{ hashFiles('package-lock.json', 'ios/Podfile') }}
+          restore-keys: |
+            pods-v2-${{ runner.os }}-
+      - name: Cache DerivedData of the two builds (third-party objects stay; changed files are rebuilt)
+        uses: actions/cache@v4
+        with:
+          path: build
+          key: dd-v1-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.run_id }}
+          restore-keys: |
+            dd-v1-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+            dd-v1-${{ runner.os }}-
+      - name: Select newest Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          NEWEST="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$NEWEST"
+          xcodebuild -version
+      - name: pod install
+        run: cd ios && pod install
+      - name: Device build (unsigned) and .ipa
+        run: bash scripts/ci-build-ios.sh device
+      - name: Upload .ipa
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipa
+          path: |
+            out/TEARSHEET-Collector-unsigned.ipa
+            out/entitlement-files.txt
+            out/appex-list.txt
+          if-no-files-found: warn
+      - name: Simulator build
+        run: bash scripts/ci-build-ios.sh simulator
+      - name: Start the mock inbox server (same contract as the real server) for the screen test
+        run: |
+          mkdir -p out
+          nohup node --import tsx scripts/mock-server.ts 47999 > out/mock-server.log 2>&1 &
+          sleep 4
+          cat out/mock-server.log
+      - name: Simulator screen test
+        run: bash scripts/ci-sim-test.sh
+      - name: Share sheet in the simulator, one try with XCUITest and Photos (only with [uitest] in the commit message)
+        if: always() && contains(github.event.head_commit.message, '[uitest]')
+        continue-on-error: true
+        run: bash scripts/ci-share-uitest.sh
+      - name: Upload simulator app, screens and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulator-and-logs
+          path: |
+            out/TEARSHEET-Collector-simulator.app.zip
+            out/screens
+            out/*.log
+            out/*.txt
+            out/*.xml
+            out/*.json
+            out/*.ips
+            out/state-*
+            out/uitest
+          if-no-files-found: warn

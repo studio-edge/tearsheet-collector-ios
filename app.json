@@ -1,0 +1,58 @@
+{
+  "expo": {
+    "name": "TEARSHEET Collector",
+    "slug": "tearsheet-collector",
+    "scheme": "tearsheetcollector",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "net.studioedge.tearsheet.collector",
+      "buildNumber": "7",
+      "entitlements": {
+        "com.apple.security.application-groups": [
+          "group.net.studioedge.tearsheet.collector"
+        ]
+      },
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
+      }
+    },
+    "plugins": [
+      "@bacons/apple-targets",
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "The camera scans the pairing code shown in TEARSHEET on your computer.",
+          "recordAudioAndroid": false,
+          "microphonePermission": false
+        }
+      ],
+      "expo-background-task",
+      "expo-video",
+      "expo-image",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "TEARSHEET picks the pictures and videos that you choose. It does not read the whole library.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ]
+    ],
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "enabled": false,
+      "checkAutomatically": "NEVER",
+      "disableAntiBrickingMeasures": true
+    }
+  }
+}

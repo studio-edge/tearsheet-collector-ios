@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "BAD_HASH",
+    "message": "fixture message of BAD_HASH"
+  }
+}

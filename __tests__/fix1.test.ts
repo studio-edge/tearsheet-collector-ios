@@ -1,0 +1,295 @@
+// Fix round 1 (EVAL_PHONE findings F1, F4, F5, F6, F7, F11, F15, F16). Each test fails on 9bef335.
+import { InboxClient } from '../src/core/client';
+import { Queue, type QueueEnv } from '../src/core/queue';
+import { rowFor } from '../src/imports/linkCenter';
+import type { QueueItem } from '../src/core/types';
+import { FakeServer, MemFiles, MemKV } from './helpers/fakes';
+
+interface World {
+  kv: MemKV;
+  files: MemFiles;
+  server: FakeServer;
+  now: { t: number };
+  env: QueueEnv;
+  q: Queue;
+}
+
+function world(): World {
+  const kv = new MemKV();
+  const files = new MemFiles();
+  const server = new FakeServer();
+  const now = { t: 1_000_000 };
+  let n = 0;
+  const env: QueueEnv = {
+    kv,
+    files,
+    fetch: async () => {
+      throw new Error('offline web');
+    },
+    client: () => new InboxClient('https://team.test', server.token, server.fetch, server.uploader(files), files),
+    now: () => now.t,
+    uuid: () => {
+      n++;
+      return `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+    },
+    mediaDir: '/app/media',
+    scratchDir: '/app/scratch',
+    app: { version: '0.1.0', build: 'build-9' },
+    pause: async () => {},
+  };
+  return { kv, files, server, now, env, q: new Queue(env) };
+}
+
+const shareFile = (w: World, p: string, text = 'hello') => w.files.put(p, text);
+async function addFile(w: World, p: string) {
+  await w.q.add([{ source: { type: 'file', path: p, originalName: 'IMG_1.jpg' }, details: {}, itemSource: 'share' }]);
+}
+async function addShare(w: World, names: string[], dir = '/g/r1') {
+  for (const n of names) shareFile(w, `${dir}/${n}`, 'data-' + n);
+  await w.q.add(
+    names.map((n, i) => ({ source: { type: 'file' as const, path: `${dir}/${n}`, originalName: n }, details: {}, itemSource: 'share' as const, srcKey: `r#${i}`, recordDir: dir })),
+  );
+}
+const puts = (w: World) => w.server.calls.filter((c) => c.startsWith('PUT')).length;
+
+function lockedWorld(status: number, code: string, claim = false) {
+  const w = world();
+  const base = w.server.uploader(w.files);
+  w.env.client = () =>
+    new InboxClient(
+      'https://team.test',
+      w.server.token,
+      w.server.fetch,
+      {
+        put: async (u, f, h, o) => {
+          if (!/\/file$/.test(u)) return base.put(u, f, h, o);
+          if (claim) for (const it of w.server.items.values()) it.status = 'claimed';
+          return { status, body: JSON.stringify({ error: { code, message: code } }) };
+        },
+      },
+      w.files,
+    );
+  return w;
+}
+
+describe('fix round 1', () => {
+  it('F1: one item in the library does not delete the files of the other items of the share', async () => {
+    const w = world();
+    await addShare(w, ['1.jpg', '2.jpg', '3.jpg']);
+    await w.q.run();
+    w.server.libraryImport(w.q.items[0].id, 'A');
+    await w.q.refreshStatus();
+    expect(w.q.items[0].status).toBe('done');
+    expect(w.files.files.has('/g/r1/1.jpg')).toBe(false);
+    expect(w.files.files.has('/g/r1/2.jpg')).toBe(true);
+    expect(w.files.files.has('/g/r1/3.jpg')).toBe(true);
+    w.server.libraryImport(w.q.items[1].id, 'B');
+    w.server.libraryImport(w.q.items[2].id, 'C');
+    await w.q.refreshStatus();
+    expect([...w.files.files.keys()].filter((k) => k.startsWith('/g/r1'))).toEqual([]);
+  });
+
+  it('F1: removing one item keeps the files of the others', async () => {
+    const w = world();
+    await addShare(w, ['1.jpg', '2.jpg']);
+    await w.q.remove(w.q.items[0].id);
+    expect(w.files.files.has('/g/r1/1.jpg')).toBe(false);
+    expect(w.files.files.has('/g/r1/2.jpg')).toBe(true);
+    await w.q.remove(w.q.items[0].id);
+    expect(w.files.files.has('/g/r1/2.jpg')).toBe(false);
+  });
+
+  it('F4: a create answered with in-library ends as done, not queued', async () => {
+    const w = world();
+    shareFile(w, '/g/a.jpg');
+    await addFile(w, '/g/a.jpg');
+    await w.q.run();
+    w.server.libraryImport(w.q.items[0].id, 'X');
+    w.q.items[0].phase = 'prepared'; // the phase save was lost
+    await w.q.run();
+    expect(w.q.items[0].phase).toBe('done');
+    expect(w.q.items[0].status).toBe('done');
+  });
+
+  it('F6: Try again on a rejected item asks the server; a PC retry (ready) is followed', async () => {
+    const w = world();
+    shareFile(w, '/g/a.jpg');
+    await addFile(w, '/g/a.jpg');
+    await w.q.run();
+    const srv = [...w.server.items.values()][0];
+    srv.status = 'rejected';
+    srv.message = 'Bad file.';
+    srv.updatedAt = ++w.server.clock;
+    await w.q.refreshStatus();
+    expect(w.q.items[0].status).toBe('attention');
+    await w.q.retry(w.q.items[0].id);
+    expect(w.q.items[0].status).toBe('attention');
+    expect(w.q.items[0].reason).toMatch(/Still: Bad file/);
+    srv.status = 'ready'; // retry on the PC (C20)
+    srv.updatedAt = ++w.server.clock;
+    await w.q.refreshStatus();
+    expect(w.q.items[0].status).toBe('queued');
+    expect(w.q.items[0].reason).toBeUndefined();
+    expect(w.q.items[0].phase).toBe('uploaded');
+  });
+
+  it('F5: a 429 on the status feed waits and sets no error state; young items cost no direct call', async () => {
+    const w = world();
+    shareFile(w, '/g/a.jpg');
+    await addFile(w, '/g/a.jpg');
+    await w.q.run();
+    w.server.failNext = { status: 429, count: 1, match: /items\?since/ };
+    await w.q.refreshStatus();
+    expect(w.q.items[0].status).toBe('queued');
+    expect(w.q.statusNextAt).toBeGreaterThan(w.now.t);
+    const calls = w.server.calls.length;
+    const gets = () => w.server.calls.filter((c) => /^GET \/v1\/phone\/items\/[0-9a-f-]{36}$/.test(c)).length;
+    const before = gets();
+    await w.q.refreshStatus();
+    expect(w.server.calls.length).toBe(calls);
+    w.now.t += 61_000;
+    await w.q.refreshStatus();
+    expect(w.server.calls.length).toBeGreaterThan(calls);
+    expect(gets()).toBe(before);
+  });
+
+  it('F7a: ITEM_LOCKED on the PUT reads the item and follows it (claimed = the bytes are there)', async () => {
+    const w = lockedWorld(409, 'ITEM_LOCKED', true);
+    shareFile(w, '/g/a.jpg');
+    await addFile(w, '/g/a.jpg');
+    await w.q.run();
+    expect(w.q.items[0].phase).toBe('uploaded');
+    expect(w.q.items[0].status).not.toBe('attention');
+  });
+
+  it('F7c: a bad hash is tried 3 times, then it needs attention', async () => {
+    const w = lockedWorld(422, 'BAD_HASH');
+    shareFile(w, '/g/a.jpg');
+    await addFile(w, '/g/a.jpg');
+    for (let i = 0; i < 6; i++) {
+      w.now.t += 3_600_000;
+      await w.q.run();
+    }
+    expect(w.q.items[0].status).toBe('attention');
+    expect(w.q.items[0].reason).toMatch(/three times/);
+  });
+
+  it('F11: when the server already has the bytes (a late event), the phone does not send them again', async () => {
+    const w = world();
+    shareFile(w, '/g/a.jpg');
+    await addFile(w, '/g/a.jpg');
+    await w.q.run();
+    expect(puts(w)).toBe(1);
+    w.q.items[0].phase = 'created'; // the phase save was lost after the PUT
+    await w.q.run();
+    expect(puts(w)).toBe(1);
+    expect(w.q.items[0].phase).toBe('uploaded');
+  });
+
+  it('F16: "Save this page" is a bookmark (link item), with no page fetch', async () => {
+    const w = world();
+    await w.q.add([{ source: { type: 'link', url: 'https://example.org/p', bookmark: true, title: 'A page' }, details: {}, itemSource: 'safari' }]);
+    await w.q.run();
+    const srv = [...w.server.items.values()][0];
+    expect(srv.meta.kind).toBe('link');
+    expect(srv.meta.name).toBe('A page');
+    expect(srv.meta.pageUrl).toBe('https://example.org/p');
+  });
+
+  it('F9: the queue calls keepPreview while the original still exists', async () => {
+    const w = world();
+    const seen: boolean[] = [];
+    w.env.keepPreview = async (it) => {
+      seen.push(await w.files.exists(it.localPath!));
+    };
+    shareFile(w, '/g/a.jpg');
+    await addFile(w, '/g/a.jpg');
+    await w.q.run();
+    w.server.libraryImport(w.q.items[0].id, 'X');
+    await w.q.refreshStatus();
+    expect(seen).toEqual([true]);
+    expect(await w.files.exists('/g/a.jpg')).toBe(false);
+  });
+
+  it('F10: a carousel row follows all slides, not slide 1 only', () => {
+    const mk = (i: number, over: Partial<QueueItem>): QueueItem =>
+      ({ id: 's' + i, createdAt: 0, phase: 'uploaded', status: 'queued', source: { type: 'remote', url: 'u' + i }, details: {}, itemSource: 'import-center', retries: 0, nextAt: 0, pending: { group: { key: 'ig:X', index: i, count: 3 } }, ...over }) as QueueItem;
+    const all = [mk(1, { status: 'done', phase: 'done' }), mk(2, {}), mk(3, { status: 'attention', reason: 'Gone.' })];
+    const entry = { id: 'e', url: 'https://www.instagram.com/p/X/', queueId: 's1', addedAt: 0 } as never;
+    const row = rowFor(entry, all[0], all);
+    expect(row.state).toBe('failed');
+    expect(row.result).toMatch(/Slide 3 of 3 failed: Gone/);
+    all[2].status = 'queued';
+    expect(rowFor(entry, all[0], all).state).toBe('sent');
+    all.forEach((i) => ((i.status = 'done'), (i.phase = 'done')));
+    expect(rowFor(entry, all[0], all).state).toBe('in-library');
+  });
+
+  it('C17: a 429 on a PUT waits for its Retry-After, not the short default', async () => {
+    const w = world();
+    const base = w.server.uploader(w.files);
+    w.env.client = () =>
+      new InboxClient('https://team.test', w.server.token, w.server.fetch, {
+        put: async (u, f, h, o) => (/\/file$/.test(u) ? { status: 429, body: '{"error":{"code":"RATE_LIMITED","message":"slow"}}', retryAfter: '900' } : base.put(u, f, h, o)),
+      }, w.files);
+    shareFile(w, '/g/a.jpg');
+    await addFile(w, '/g/a.jpg');
+    await w.q.run();
+    expect(w.q.items[0].status).toBe('retry');
+    expect(w.q.items[0].nextAt - w.now.t).toBeGreaterThanOrEqual(900_000);
+  });
+
+  function linkWorld() {
+    const w = world();
+    w.env.fetch = async (url: string) => ({
+      status: 200,
+      headers: { get: (h: string) => (h.toLowerCase() === 'content-type' ? 'text/html' : null) },
+      text: async () => (url.endsWith('/page') ? '<html><head><title>Link path page</title><meta property="og:image" content="http://h.test/pic.png"></head></html>' : ''),
+    });
+    return w;
+  }
+  const addLink = (w: World) => w.q.add([{ source: { type: 'link', url: 'http://h.test/page' }, details: {}, itemSource: 'share' }]);
+
+  it('round 2: the whole link path (resolve, download, upload) reaches the server, with a history', async () => {
+    const w = linkWorld();
+    w.files.downloads.set('http://h.test/pic.png', { status: 200, contentType: 'image/png', bytes: new TextEncoder().encode('PNGDATA') });
+    await addLink(w);
+    await w.q.run();
+    const it = w.q.items[0];
+    expect(it.phase).toBe('uploaded');
+    expect(it.history!.map((h) => h.step)).toEqual(expect.arrayContaining(['resolve', 'download', 'move', 'create', 'upload']));
+    const dl = it.history!.find((h) => h.step === 'download' && h.http === 200)!;
+    expect(dl.exists).toBe(true);
+    expect(puts(w)).toBe(1);
+  });
+
+  it('round 2: a download that says 200 but wrote no file is a retry with a clear history, not "file missing"', async () => {
+    const w = linkWorld();
+    w.files.download = async () => ({ status: 200, contentType: 'image/png', detail: { native: '{"status":200}' } });
+    await addLink(w);
+    await w.q.run();
+    const it = w.q.items[0];
+    expect(it.status).toBe('retry');
+    expect(it.reason).toMatch(/no file is at/);
+    expect(it.history!.some((h) => h.step === 'download' && h.exists === false && h.native === '{"status":200}')).toBe(true);
+  });
+
+  it('round 2: Try again starts the chain again from the link', async () => {
+    const w = linkWorld();
+    w.files.downloads.set('http://h.test/pic.png', { status: 404, contentType: null, bytes: new Uint8Array() });
+    await addLink(w);
+    for (let i = 0; i < 3; i++) {
+      w.now.t += 3_600_000;
+      await w.q.run();
+    }
+    const it = w.q.items[0];
+    expect(it.status).toBe('attention');
+    expect(it.source.type).toBe('remote');
+    w.files.downloads.set('http://h.test/pic.png', { status: 200, contentType: 'image/png', bytes: new TextEncoder().encode('PNGDATA') });
+    await w.q.retry(it.id);
+    expect(w.q.items[0].source).toMatchObject({ type: 'link', url: 'http://h.test/page' });
+    expect(w.q.items[0].phase).toBe('new');
+    await w.q.run();
+    expect(w.q.items[0].phase).toBe('uploaded');
+  });
+});

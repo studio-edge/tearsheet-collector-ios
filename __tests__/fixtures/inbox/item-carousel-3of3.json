@@ -1,0 +1,29 @@
+{
+  "v": 1,
+  "capturedAt": 1796000000000,
+  "app": {
+    "version": "1.0.0",
+    "build": "1"
+  },
+  "id": "22222222-2222-4222-8222-222222220203",
+  "kind": "image",
+  "name": "studio.edge ABC123 3 of 3",
+  "fileName": "abc123-3.jpg",
+  "mime": "image/jpeg",
+  "size": 100003,
+  "sha256": "074d68fcd2dd75a19bbcbccfcb128204408b99bf89d08047eeb94b007e0d6d28",
+  "width": 1080,
+  "height": 1350,
+  "pageUrl": "https://www.instagram.com/p/ABC123/",
+  "author": "studio.edge",
+  "caption": "Three slides.",
+  "tags": [
+    "Poster"
+  ],
+  "group": {
+    "key": "ig:ABC123",
+    "index": 3,
+    "count": 3
+  },
+  "source": "share"
+}

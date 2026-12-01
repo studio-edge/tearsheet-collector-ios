@@ -1,0 +1,11 @@
+appId: net.studioedge.tearsheet.collector
+---
+- launchApp
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "Pair with the pasted text"
+- tapOn: "tscollector://pair?..."
+- inputText: "hello"
+- tapOn: "Pair with the pasted text"
+- assertVisible: "This is not a TEARSHEET pairing text."
+- takeScreenshot: pair-invalid

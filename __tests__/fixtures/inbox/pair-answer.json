@@ -1,0 +1,20 @@
+{
+  "v": 1,
+  "phoneToken": "tsp1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "phoneId": "00000000000000000000000000000001",
+  "person": {
+    "id": "P00000000000000000000FIXTU",
+    "name": "Olive Owner"
+  },
+  "serverTime": 1796000000000,
+  "limits": {
+    "fileMax": 209715200,
+    "singleMax": 52428800,
+    "partSize": 52428800,
+    "itemsMax": 2000,
+    "bytesMax": 10737418240,
+    "phonesMax": 3,
+    "metaJsonMax": 131072,
+    "catalogMax": 2097152
+  }
+}

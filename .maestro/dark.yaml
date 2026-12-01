@@ -1,0 +1,9 @@
+appId: net.studioedge.tearsheet.collector
+---
+# Dark appearance: the plain text of the Queue must be visible (a screen picture check in CI: scripts/dark-check.py).
+- launchApp
+- tapOn: "Queue"
+- assertVisible: "Queue"
+- takeScreenshot: dark-queue
+- tapOn: "Diagnostics"
+- takeScreenshot: dark-diagnostics

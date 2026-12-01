@@ -1,0 +1,24 @@
+import ExpoModulesCore
+import UIKit
+
+/// iOS starts the app in the background when background tasks (of the app or of the Share Extension) have finished.
+/// The session with the given identifier is made again here, so its events reach TSBackground.
+public final class TearsheetBackgroundAppDelegate: ExpoAppDelegateSubscriber {
+    /// F11: make the main session at the start of every launch, before JavaScript can call `start`.
+    /// Then the stored events of tasks that ended while the app was away arrive (and write their result files) first.
+    public func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        _ = TSBackground.shared.session(TSBackground.mainIdentifier)
+        return true
+    }
+
+    public func application(
+        _ application: UIApplication,
+        handleEventsForBackgroundURLSession identifier: String,
+        completionHandler: @escaping () -> Void
+    ) {
+        TSBackground.shared.attach(identifier: identifier, completion: completionHandler)
+    }
+}

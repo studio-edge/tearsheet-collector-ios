@@ -1,0 +1,53 @@
+{
+  "name": "tearsheet-ios",
+  "version": "1.0.0",
+  "main": "index.ts",
+  "dependencies": {
+    "@bacons/apple-targets": "^5.0.0",
+    "@shopify/flash-list": "~2.3.2",
+    "expo": "~58.1.0",
+    "expo-application": "~58.1.2",
+    "expo-background-task": "~58.0.13",
+    "expo-camera": "~58.0.14",
+    "expo-clipboard": "~58.0.4",
+    "expo-constants": "~58.0.16",
+    "expo-device": "~58.0.5",
+    "expo-document-picker": "~58.0.5",
+    "expo-file-system": "~58.0.15",
+    "expo-image": "~58.0.19",
+    "expo-image-manipulator": "~58.0.16",
+    "expo-image-picker": "~58.0.10",
+    "expo-secure-store": "~58.0.3",
+    "expo-status-bar": "~58.0.5",
+    "expo-task-manager": "~58.0.14",
+    "expo-updates": "~58.0.23",
+    "expo-video": "~58.0.14",
+    "expo-video-thumbnails": "~58.0.3",
+    "react": "19.3.0",
+    "react-native": "0.88.1"
+  },
+  "devDependencies": {
+    "@react-native/jest-preset": "^0.88.1",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^26.6.11",
+    "@types/react": "~19.3.0",
+    "jest": "^30.5.2",
+    "jest-expo": "^58.0.16",
+    "tsx": "^4.23.15",
+    "typescript": "~6.0.3"
+  },
+  "scripts": {
+    "start": "expo start",
+    "typecheck": "tsc --noEmit",
+    "test": "jest",
+    "prebuild": "expo prebuild --platform ios --no-install",
+    "contract": "node --import tsx scripts/contract-phone.mjs"
+  },
+  "private": true,
+  "jest": {
+    "preset": "jest-expo",
+    "testMatch": [
+      "**/__tests__/**/*.test.ts"
+    ]
+  }
+}

@@ -1,0 +1,23 @@
+appId: net.studioedge.tearsheet.collector
+---
+- launchApp:
+    clearState: true
+- assertVisible: "Queue"
+- assertVisible: "Not paired.*"
+- takeScreenshot: queue-empty
+- tapOn: "Settings"
+- assertVisible: "Pairing"
+- assertVisible: "Save mode"
+- takeScreenshot: settings
+- tapOn: "Diagnostics"
+- assertVisible: "Share report"
+- scrollUntilVisible:
+    element: "Bundle ID: net.studioedge.tearsheet.collector"
+- scrollUntilVisible:
+    element: "Background transfers: ok.*"
+- scrollUntilVisible:
+    element: "Linked: .*imagePicker=yes.*"
+- takeScreenshot: native-smoke
+- scrollUntilVisible:
+    element: "Fetch lab"
+- takeScreenshot: diagnostics-screen

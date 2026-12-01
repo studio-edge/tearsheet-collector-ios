@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "FORBIDDEN",
+    "message": "fixture message of FORBIDDEN"
+  }
+}

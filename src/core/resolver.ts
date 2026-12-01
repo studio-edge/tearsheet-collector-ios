@@ -1,0 +1,153 @@
+// Turns a shared link into media addresses. Pure TypeScript (fetch passed in).
+import { FETCH_METHODS, IPHONE_SAFARI_UA, isInstagramUrl, parseInstagramPath, type FetchFn, type Slide } from '../fetchlab/methods';
+import { typeFromName } from './mime';
+
+export interface ResolvedSlide {
+  url: string;
+  kind: 'image' | 'video';
+  /** A video slide whose video address was not given: only the cover picture. */
+  coverOnly?: boolean;
+}
+
+export interface Resolved {
+  ok: boolean;
+  pageUrl: string;
+  author?: string;
+  caption?: string;
+  code?: string;
+  title?: string;
+  slides: ResolvedSlide[];
+  methodId?: string;
+  note?: string;
+  /** Requests made, for the report. */
+  tried: { methodId: string; status: number | null; slides: number; error?: string }[];
+}
+
+export type Pause = () => Promise<void>;
+
+function toSlides(list: Slide[] | undefined, pictures: string[], videos: string[], kind?: string): ResolvedSlide[] {
+  const slides: ResolvedSlide[] = [];
+  const source: Slide[] = list ?? pictures.map((p) => ({ picture: p }));
+  const isVideoPost = (kind ?? '').toLowerCase().includes('video');
+  for (const s of source) {
+    if (s.video) slides.push({ url: s.video, kind: 'video' });
+    else if (s.picture) slides.push({ url: s.picture, kind: 'image', coverOnly: isVideoPost && source.length === 1 ? true : undefined });
+  }
+  if (!list && videos.length && slides.length === 0) for (const v of videos) slides.push({ url: v, kind: 'video' });
+  return slides;
+}
+
+/** Instagram: the 3 methods of the study, in order, until one gives media. */
+export async function resolveInstagram(sharedUrl: string, fetchFn: FetchFn, pause: Pause): Promise<Resolved> {
+  const parsed = parseInstagramPath(sharedUrl);
+  const result: Resolved = {
+    ok: false,
+    pageUrl: parsed ? `https://www.instagram.com/${parsed.kind === 'reels' ? 'reel' : parsed.kind}/${parsed.code}/` : sharedUrl,
+    code: parsed?.code,
+    slides: [],
+    tried: [],
+  };
+  if (!parsed) {
+    result.note = 'not a post, reel or tv link';
+    return result;
+  }
+  let first = true;
+  for (const method of FETCH_METHODS) {
+    const req = method.buildRequest(sharedUrl);
+    if (!req) continue;
+    if (!first) await pause();
+    first = false;
+    try {
+      const res = await fetchFn(req.url, { headers: req.headers });
+      // Study step 2: stop at once on 429 or a redirect to the login page. More requests only make it worse.
+      const finalUrl = String((res as { url?: string }).url ?? '');
+      if (res.status === 429 || /accounts\/login/.test(finalUrl)) {
+        result.tried.push({ methodId: method.id, status: res.status === 429 ? 429 : 302, slides: 0 });
+        result.note = res.status === 429 ? 'rate limited (429)' : 'login page';
+        return result;
+      }
+      const contentType = (res.headers?.get('content-type') ?? '').toLowerCase();
+      const binary = contentType.startsWith('image/') || contentType.startsWith('video/');
+      const body = binary ? '' : await res.text();
+      let slides: ResolvedSlide[] = [];
+      let author: string | undefined;
+      let caption: string | undefined;
+      if (res.status >= 200 && res.status < 300) {
+        if (method.id === 'media-size-l') {
+          if (binary) slides = [{ url: req.url, kind: 'image', coverOnly: true }];
+        } else if (method.extract) {
+          const ex = method.extract(body, { contentType });
+          slides = toSlides(ex.slides, ex.pictures, ex.videos, ex.kind);
+          if (ex.note && ex.note.includes('cover') && slides.length === 1) slides[0].coverOnly = true;
+          author = ex.author;
+          caption = ex.caption;
+        }
+      }
+      result.tried.push({ methodId: method.id, status: res.status, slides: slides.length });
+      if (slides.length > 0) {
+        result.ok = true;
+        result.slides = slides;
+        result.author = author ?? result.author;
+        result.caption = caption ?? result.caption;
+        result.methodId = method.id;
+        return result;
+      }
+    } catch (e) {
+      result.tried.push({ methodId: method.id, status: null, slides: 0, error: String(e) });
+    }
+  }
+  result.note = 'no media found by any method';
+  return result;
+}
+
+function metaContent(html: string, prop: string): string | undefined {
+  const a = new RegExp(`<meta[^>]*(?:property|name)=["']${prop}["'][^>]*content=["']([^"']+)["']`, 'i').exec(html);
+  if (a) return a[1];
+  const b = new RegExp(`<meta[^>]*content=["']([^"']+)["'][^>]*(?:property|name)=["']${prop}["']`, 'i').exec(html);
+  return b?.[1];
+}
+
+function decode(text: string): string {
+  return text.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0*39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+}
+
+export function absoluteUrl(base: string, ref: string): string {
+  if (/^https?:\/\//i.test(ref)) return ref;
+  if (ref.startsWith('//')) return base.split(':')[0] + ':' + ref;
+  const m = /^(https?:\/\/[^/]+)(\/[^?#]*)?/i.exec(base);
+  if (!m) return ref;
+  if (ref.startsWith('/')) return m[1] + ref;
+  const dir = (m[2] ?? '/').replace(/[^/]*$/, '');
+  return m[1] + dir + ref;
+}
+
+/** Other pages: a direct file link, or og:video / og:image of the page. */
+export async function resolveGenericLink(url: string, fetchFn: FetchFn): Promise<Resolved> {
+  const base: Resolved = { ok: false, pageUrl: url, slides: [], tried: [] };
+  const t = typeFromName(url);
+  if (t.kind === 'image' || t.kind === 'video') {
+    return { ...base, ok: true, slides: [{ url, kind: t.kind }], methodId: 'direct-file', tried: [{ methodId: 'direct-file', status: null, slides: 1 }] };
+  }
+  try {
+    const res = await fetchFn(url, {
+      headers: { 'User-Agent': IPHONE_SAFARI_UA, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
+    });
+    const ct = (res.headers?.get('content-type') ?? '').toLowerCase();
+    if (ct.startsWith('image/')) return { ...base, ok: true, slides: [{ url, kind: 'image' }], methodId: 'direct-file', tried: [{ methodId: 'direct-file', status: res.status, slides: 1 }] };
+    if (ct.startsWith('video/')) return { ...base, ok: true, slides: [{ url, kind: 'video' }], methodId: 'direct-file', tried: [{ methodId: 'direct-file', status: res.status, slides: 1 }] };
+    const html = await res.text();
+    const title = decode(metaContent(html, 'og:title') ?? /<title[^>]*>([^<]*)<\/title>/i.exec(html)?.[1] ?? '').trim() || undefined;
+    const video = metaContent(html, 'og:video:secure_url') ?? metaContent(html, 'og:video');
+    const image = metaContent(html, 'og:image:secure_url') ?? metaContent(html, 'og:image') ?? metaContent(html, 'twitter:image');
+    const slides: ResolvedSlide[] = [];
+    if (video && typeFromName(decode(video)).kind === 'video') slides.push({ url: absoluteUrl(url, decode(video)), kind: 'video' });
+    else if (image) slides.push({ url: absoluteUrl(url, decode(image)), kind: 'image' });
+    return { ...base, ok: slides.length > 0, title, slides, methodId: 'og', tried: [{ methodId: 'og', status: res.status, slides: slides.length }], note: slides.length ? undefined : 'no og:image or og:video' };
+  } catch (e) {
+    return { ...base, note: String(e), tried: [{ methodId: 'og', status: null, slides: 0, error: String(e) }] };
+  }
+}
+
+export async function resolveLink(url: string, fetchFn: FetchFn, pause: Pause): Promise<Resolved> {
+  return isInstagramUrl(url) ? resolveInstagram(url, fetchFn, pause) : resolveGenericLink(url, fetchFn);
+}

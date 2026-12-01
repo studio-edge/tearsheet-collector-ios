@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "TOO_LARGE",
+    "message": "fixture message of TOO_LARGE"
+  }
+}

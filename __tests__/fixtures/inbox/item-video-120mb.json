@@ -1,0 +1,20 @@
+{
+  "v": 1,
+  "capturedAt": 1796000000000,
+  "app": {
+    "version": "1.0.0",
+    "build": "1"
+  },
+  "id": "22222222-2222-4222-8222-222222222301",
+  "kind": "video",
+  "name": "studio.edge reel",
+  "fileName": "reel.mp4",
+  "mime": "video/mp4",
+  "size": 125829120,
+  "sha256": "20004e3fefdebc20b96da778394f86f0b7e5e45d06545eb8299a1e8d3d8e7dd6",
+  "width": 1080,
+  "height": 1920,
+  "duration": 42.5,
+  "pageUrl": "https://www.instagram.com/reel/XYZ789/",
+  "source": "share"
+}

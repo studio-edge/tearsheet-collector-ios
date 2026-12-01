@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "NOT_FOUND",
+    "message": "fixture message of NOT_FOUND"
+  }
+}

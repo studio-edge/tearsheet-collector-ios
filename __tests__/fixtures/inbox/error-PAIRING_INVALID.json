@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "PAIRING_INVALID",
+    "message": "fixture message of PAIRING_INVALID"
+  }
+}

@@ -1,0 +1,15 @@
+appId: net.studioedge.tearsheet.collector
+---
+- launchApp
+- tapOn: "Queue"
+- extendedWaitUntil:
+    visible: "Seed big picture"
+    timeout: 60000
+- extendedWaitUntil:
+    notVisible: "Uploading"
+    timeout: 120000
+- extendedWaitUntil:
+    notVisible: "Ready to send"
+    timeout: 120000
+- assertVisible: "Uploaded. Waiting for the PC to add it."
+- takeScreenshot: queue-big-uploaded

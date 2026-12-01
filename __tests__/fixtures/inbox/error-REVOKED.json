@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "REVOKED",
+    "message": "fixture message of REVOKED"
+  }
+}

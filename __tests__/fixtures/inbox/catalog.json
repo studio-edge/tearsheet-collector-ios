@@ -1,0 +1,41 @@
+{
+  "v": 1,
+  "libraryId": "LIBFIXTURE0000000000000001",
+  "libraryName": "Fixture Library",
+  "publishedAt": 1796000000000,
+  "folders": [
+    {
+      "id": "f1",
+      "parentId": null,
+      "name": "Posters"
+    },
+    {
+      "id": "f2",
+      "parentId": null,
+      "name": "Type"
+    },
+    {
+      "id": "f3",
+      "parentId": "f2",
+      "name": "Serif"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Halftone",
+      "count": 12
+    },
+    {
+      "name": "Poster",
+      "count": 40
+    },
+    {
+      "name": "Later",
+      "count": 3
+    },
+    {
+      "name": "Collage",
+      "count": 7
+    }
+  ]
+}

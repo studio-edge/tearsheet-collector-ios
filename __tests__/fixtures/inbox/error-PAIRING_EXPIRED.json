@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "PAIRING_EXPIRED",
+    "message": "fixture message of PAIRING_EXPIRED"
+  }
+}

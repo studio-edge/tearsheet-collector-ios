@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "UPLOAD_INCOMPLETE",
+    "message": "fixture message of UPLOAD_INCOMPLETE"
+  }
+}

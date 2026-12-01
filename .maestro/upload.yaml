@@ -1,0 +1,10 @@
+appId: net.studioedge.tearsheet.collector
+---
+# One share record is seeded in the App Group; the app is already paired.
+- launchApp
+- tapOn: "Queue"
+- extendedWaitUntil:
+    visible: "Uploaded. Waiting for the PC to add it."
+    timeout: 90000
+- assertVisible: "Seed picture"
+- takeScreenshot: queue-uploaded

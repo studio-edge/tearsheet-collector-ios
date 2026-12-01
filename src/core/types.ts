@@ -1,0 +1,191 @@
+// Shared types of the phone core. Constants copy INBOX_CONTRACT.md (v1). Pure TypeScript.
+
+export const CONTRACT_V = 1;
+export const SINGLE_MAX = 52_428_800; // single PUT up to 50 MB (phone rule)
+export const PART_SIZE = 52_428_800;
+export const FILE_MAX = 209_715_200;
+export const RETRY_WAITS_MS = [5_000, 30_000, 120_000, 600_000, 1_800_000]; // then every 30 min
+
+export type ItemKind = 'image' | 'video' | 'file' | 'link';
+export type ItemSource = 'share' | 'import-center' | 'photos' | 'files' | 'safari';
+
+export interface GroupInfo {
+  key: string;
+  index: number;
+  count: number;
+}
+
+export interface ItemMeta {
+  v: 1;
+  id: string;
+  kind: ItemKind;
+  name: string;
+  fileName?: string;
+  mime?: string;
+  size?: number;
+  sha256?: string;
+  width?: number;
+  height?: number;
+  duration?: number;
+  sourceUrl?: string | null;
+  pageUrl?: string | null;
+  author?: string | null;
+  caption?: string | null;
+  tags?: string[];
+  folderId?: string | null;
+  folderPath?: string[] | null;
+  notes?: string;
+  rating?: number;
+  capturedAt: number;
+  group?: GroupInfo | null;
+  source: ItemSource;
+  app: { version: string; build: string };
+}
+
+export type ServerStatus =
+  | 'uploading'
+  | 'ready'
+  | 'claimed'
+  | 'in-library'
+  | 'rejected'
+  | 'deleted'
+  | 'expired';
+
+export interface UploadInfo {
+  mode: 'none' | 'single' | 'multipart' | 'done';
+  partSize: number | null;
+  partCount: number | null;
+  parts: { n: number; size: number }[] | null;
+}
+
+export interface ItemState {
+  id: string;
+  status: ServerStatus;
+  attempts: number;
+  message: string | null;
+  libraryAt: number | null;
+  libraryName: string | null;
+  assetId: string | null;
+  updatedAt?: number;
+}
+
+/** Details the user chose in "Add Details" (or defaults of "Auto Save"). */
+export interface Details {
+  folderId?: string | null;
+  folderPath?: string[] | null;
+  tags?: string[];
+  rating?: number;
+  notes?: string;
+}
+
+// ---- queue ----
+
+/** Where an item is on its way. Each phase ends when its result is stored on disk. */
+export type Phase =
+  | 'new' // nothing done yet (link not resolved, or local file not measured)
+  | 'prepared' // local file exists, sha256 known, meta complete
+  | 'created' // server knows the item (P5 done)
+  | 'uploaded' // bytes complete on the server, waiting for the desktop
+  | 'done'; // in-library
+
+export type QStatus = 'queued' | 'retry' | 'attention' | 'done';
+
+export type Source =
+  | { type: 'file'; path: string; originalName?: string; mime?: string }
+  | { type: 'link'; url: string; page?: string; bookmark?: boolean; title?: string }
+  | { type: 'remote'; url: string; pageUrl?: string; headers?: Record<string, string> };
+
+/** One line of the history of an item (diagnostics, fix round 2): each step with time, result, HTTP status, bytes, path. */
+export interface HistoryLine {
+  t: number;
+  step: string;
+  result: string;
+  http?: number;
+  bytes?: number;
+  path?: string;
+  exists?: boolean;
+  /** The result JSON of the native module, as text. */
+  native?: string;
+  error?: string;
+}
+
+export interface QueueItem {
+  /** The link that this item came from (Try again starts the chain from it again). */
+  linkUrl?: string;
+  history?: HistoryLine[];
+  id: string;
+  createdAt: number;
+  phase: Phase;
+  status: QStatus;
+  /** What to do in phase `new`. */
+  source: Source;
+  details: Details;
+  itemSource: ItemSource;
+  /** Local file (in the app folder or the App Group) once known. */
+  localPath?: string;
+  meta?: ItemMeta;
+  upload?: UploadInfo;
+  /** Slide info from a resolved Instagram post. */
+  pending?: { group?: GroupInfo; author?: string; caption?: string; pageUrl?: string; name?: string; kind?: ItemKind; sourceUrl?: string };
+  retries: number;
+  /** The server dropped the item (expired or deleted): "Try again" makes a new server id. */
+  gone?: boolean;
+  hashFails?: number;
+  urlRefreshed?: boolean;
+  nextAt: number;
+  reason?: string;
+  libraryAt?: number | null;
+  libraryName?: string | null;
+  /** The share record folder to remove after `done`. */
+  recordDir?: string;
+}
+
+export interface Pairing {
+  serverUrl: string;
+  phoneId: string;
+  personName: string;
+  pairedAt: number;
+}
+
+export interface Settings {
+  serverUrl: string;
+  /** 'details' = Add Details; 'auto' = Auto Save. */
+  saveMode: 'details' | 'auto';
+  /** Instagram links always use Auto Save (GUESS). */
+  autoForInstagram: boolean;
+  otaUrl: string;
+  otaEnabled: boolean;
+  /** Gallery grid: pictures per row (M3b). */
+  gridColumns: number;
+  /** Save step of the Photos, Files and Import Center parts (M3b): 'details' or 'auto'. */
+  importMode: 'details' | 'auto';
+  /** Look for links on the clipboard when the Import Center opens (J25, default off). */
+  checkClipboard: boolean;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  serverUrl: 'https://team.studioedge.in',
+  saveMode: 'details',
+  autoForInstagram: true,
+  otaUrl: '',
+  otaEnabled: false,
+  gridColumns: 3,
+  importMode: 'details',
+  checkClipboard: false,
+};
+
+export interface CatalogFolder {
+  id: string;
+  parentId: string | null;
+  name: string;
+}
+
+export interface Catalog {
+  v?: number;
+  libraryId?: string;
+  libraryName?: string;
+  publishedAt?: number;
+  folders: CatalogFolder[];
+  tags: { name: string; count: number }[];
+  etag?: string;
+}

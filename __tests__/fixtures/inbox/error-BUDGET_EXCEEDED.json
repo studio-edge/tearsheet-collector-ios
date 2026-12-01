@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "BUDGET_EXCEEDED",
+    "message": "fixture message of BUDGET_EXCEEDED"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "BAD_REQUEST",
+    "message": "fixture message of BAD_REQUEST"
+  }
+}

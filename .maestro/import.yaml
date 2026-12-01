@@ -1,0 +1,10 @@
+appId: net.studioedge.tearsheet.collector
+---
+# Photos and Files import screen. The pickers need the native packages; until M3a adds them the screen says so.
+- launchApp
+- tapOn: "Import"
+- assertVisible: "Import"
+- assertVisible: "Pick from Photos"
+- takeScreenshot: import-screen
+- tapOn: "Pick from Photos"
+- takeScreenshot: import-photos-result

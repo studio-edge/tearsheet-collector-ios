@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "UNSUPPORTED_VERSION",
+    "message": "fixture message of UNSUPPORTED_VERSION"
+  }
+}

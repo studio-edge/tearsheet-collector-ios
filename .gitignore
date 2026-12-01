@@ -1,0 +1,9 @@
+node_modules/
+/ios/
+android/
+dist/
+.expo/
+*.log
+.env*
+build/
+out/

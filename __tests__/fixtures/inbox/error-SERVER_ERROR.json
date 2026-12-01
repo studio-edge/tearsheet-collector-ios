@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "SERVER_ERROR",
+    "message": "fixture message of SERVER_ERROR"
+  }
+}

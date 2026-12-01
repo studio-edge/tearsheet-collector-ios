@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "PHONE_LIMIT",
+    "message": "fixture message of PHONE_LIMIT"
+  }
+}

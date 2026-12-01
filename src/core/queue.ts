@@ -1,0 +1,726 @@
+// The work queue of the app. Pure TypeScript: storage, files, network and clock are ports.
+// Rules (SPEC J12): stored on disk after every step; retry with the waits of contract 11;
+// the local copy is never deleted before `in-library`; a 4xx answer = "needs attention".
+import { ApiError, InboxClient } from './client';
+import { cleanMime, extFromContentType, isHeic, stripExtension, typeFromName } from './mime';
+import { resolveLink, type Pause } from './resolver';
+import {
+  RETRY_WAITS_MS,
+  type Details,
+  type GroupInfo,
+  type ItemKind,
+  type ItemMeta,
+  type ItemSource,
+  type HistoryLine,
+  type QueueItem,
+  type UploadInfo,
+} from './types';
+import { isInstagramUrl, type FetchFn } from '../fetchlab/methods';
+
+export interface KV {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string): Promise<void>;
+}
+
+export interface QueueFiles {
+  exists(path: string): Promise<boolean>;
+  size(path: string): Promise<number>;
+  sha256(path: string): Promise<string>;
+  remove(path: string): Promise<void>;
+  move(from: string, to: string): Promise<void>;
+  mkdirs(dir: string): Promise<void>;
+  /** Downloads to `dest`. Returns the status and the content type. Follows redirects. */
+  download(url: string, dest: string, headers: Record<string, string>): Promise<{ status: number; contentType: string | null; detail?: { native?: string; wrote?: string } }>;
+  /** HEIC to JPEG (quality 0.92). Writes `dest`. */
+  heicToJpeg(path: string, dest: string): Promise<void>;
+}
+
+export interface QueueEnv {
+  kv: KV;
+  files: QueueFiles;
+  fetch: FetchFn;
+  /** Null when the phone is not paired. */
+  client(): InboxClient | null;
+  now(): number;
+  uuid(): string;
+  mediaDir: string;
+  scratchDir: string;
+  app: { version: string; build: string };
+  pause: Pause;
+  /** Instagram CDN downloads need this user agent (GUESS: it works without; the study used it for pages). */
+  downloadHeaders?: Record<string, string>;
+  /** F9: called before the local copy is deleted at in-library; the gallery makes its preview picture here. */
+  keepPreview?(it: QueueItem): Promise<void>;
+}
+
+const KEY = 'queue.v1';
+const FEED_KEY = 'feed.since.v1';
+const SRC_KEY = 'ingested.v1';
+
+/** A failure that is not an HTTP answer of the inbox server. */
+export class ItemError extends Error {
+  constructor(message: string, public retryable: boolean, public retryAfterMs?: number) {
+    super(message);
+    this.name = 'ItemError';
+  }
+}
+
+export function retryDelay(retries: number, retryAfterMs?: number): number {
+  const base = retries <= 0 ? RETRY_WAITS_MS[0] : RETRY_WAITS_MS[Math.min(retries - 1, RETRY_WAITS_MS.length - 1)];
+  const waits = retries > RETRY_WAITS_MS.length ? RETRY_WAITS_MS[RETRY_WAITS_MS.length - 1] : base;
+  return Math.max(waits, retryAfterMs ?? 0);
+}
+
+export interface RunSummary {
+  processed: number;
+  failed: number;
+  authRequired: boolean;
+}
+
+export class Queue {
+  items: QueueItem[] = [];
+  authRequired = false;
+  private chain: Promise<unknown> = Promise.resolve();
+  private ingested = new Set<string>();
+  /** After a 429 on a status call: no status call before this time (C17, F5). */
+  statusNextAt = 0;
+  private lastAsk = new Map<string, number>();
+  private lastIgAt = 0;
+
+  constructor(private env: QueueEnv) {}
+
+  async load(): Promise<void> {
+    const raw = await this.env.kv.get(KEY);
+    try {
+      this.items = raw ? (JSON.parse(raw) as QueueItem[]) : [];
+    } catch {
+      this.items = [];
+    }
+    try {
+      const src = await this.env.kv.get(SRC_KEY);
+      this.ingested = new Set(src ? (JSON.parse(src) as string[]) : []);
+    } catch {
+      this.ingested = new Set();
+    }
+    // A step that was cut by a restart is simply done again (all steps are repeatable).
+    for (const i of this.items) if (i.status === 'queued' || i.status === 'retry') i.nextAt = Math.min(i.nextAt, this.env.now());
+  }
+
+  /** Adds one line to the history of an item (cap 40). Never throws. */
+  note(it: QueueItem, step: string, result: string, extra: Partial<HistoryLine> = {}): void {
+    const list = (it.history ??= []);
+    list.push({ t: this.env.now(), step, result, ...extra });
+    if (list.length > 40) list.splice(0, list.length - 40);
+  }
+
+  /** The id the server knows (a re-created item gets a new one; the queue id stays for the gallery). */
+  private sid(it: QueueItem): string {
+    return it.meta?.id ?? it.id;
+  }
+
+  private save(): Promise<void> {
+    const run = async () => {
+      // F15: the queue first, then the "ingested" list. A kill between the two writes makes a duplicate (the server and
+      // the PC remove it), never a lost item.
+      await this.env.kv.set(KEY, JSON.stringify(this.items));
+      await this.env.kv.set(SRC_KEY, JSON.stringify([...this.ingested].slice(-5000)));
+    };
+    this.chain = this.chain.then(run, run);
+    return this.chain as Promise<void>;
+  }
+
+  hasIngested(srcKey: string): boolean {
+    return this.ingested.has(srcKey);
+  }
+
+  /** Adds new items. `srcKey` (record id + attachment) makes a second add of the same share a no-op. */
+  async add(
+    list: { source: QueueItem['source']; details: Details; itemSource: ItemSource; srcKey?: string; recordDir?: string; pending?: QueueItem['pending'] }[],
+  ): Promise<QueueItem[]> {
+    const made: QueueItem[] = [];
+    for (const l of list) {
+      if (l.srcKey && this.ingested.has(l.srcKey)) continue;
+      if (l.srcKey) this.ingested.add(l.srcKey);
+      const item: QueueItem = {
+        id: this.env.uuid(),
+        createdAt: this.env.now(),
+        phase: 'new',
+        status: 'queued',
+        source: l.source,
+        details: l.details,
+        itemSource: l.itemSource,
+        pending: l.pending,
+        retries: 0,
+        nextAt: this.env.now(),
+        recordDir: l.recordDir,
+        linkUrl: l.source.type === 'link' ? l.source.url : undefined,
+      };
+      this.items.push(item);
+      made.push(item);
+    }
+    await this.save();
+    return made;
+  }
+
+  /** The user pressed "Try again" on an item that needs attention. */
+  async retry(id: string): Promise<void> {
+    const it = this.items.find((i) => i.id === id);
+    if (!it || it.status !== 'attention') return;
+    if (it.gone && it.meta) {
+      // The server dropped the item (expired or deleted): create answers the same tombstone for the same id. Use a new id.
+      it.meta = { ...it.meta, id: this.env.uuid() };
+      it.gone = false;
+      it.phase = 'prepared';
+      it.upload = undefined;
+    } else if (it.phase === 'uploaded') {
+      // Rejected by the PC (or a state that the PC changed): ask the server, then follow it (F6).
+      try {
+        const c = this.env.client();
+        if (c) await this.applyServerState(it, (await c.getItem(this.sid(it))).item);
+      } catch (e) {
+        this.noteError(e);
+      }
+      if (it.status === 'attention') {
+        const why = it.reason ?? 'The PC could not add this item.';
+        it.reason = why.startsWith('Still:') ? why : `Still: ${why} Try it again on the PC, or remove it here.`;
+      }
+      await this.save();
+      return;
+    }
+    // Fix round 2: Try again starts the whole chain again from the link (resolve, download, upload), not only the failed step.
+    if (it.linkUrl && !it.pending?.group) {
+      it.source = { type: 'link', url: it.linkUrl };
+      it.phase = 'new';
+      it.meta = undefined;
+      it.upload = undefined;
+      it.urlRefreshed = false;
+      it.pending = undefined;
+      for (const p of [it.localPath]) if (p) await this.env.files.remove(p).catch(() => undefined);
+      it.localPath = undefined;
+    }
+    this.note(it, 'retry', it.linkUrl ? 'again from the link' : 'again');
+    it.status = 'queued';
+    it.reason = undefined;
+    it.retries = 0;
+    it.hashFails = 0;
+    it.nextAt = this.env.now();
+    await this.save();
+  }
+
+  /** The user removes an item from the queue (and from the server when it is not claimed). */
+  async remove(id: string): Promise<void> {
+    const it = this.items.find((i) => i.id === id);
+    if (!it) return;
+    if (it.phase === 'created' || it.phase === 'uploaded') {
+      try {
+        await this.env.client()?.deleteItem(this.sid(it));
+      } catch {
+        /* not reachable or claimed: the server cleans up later */
+      }
+    }
+    // F1: remove only the files of THIS item. The record folder goes with the last item that uses it.
+    for (const p of [it.localPath, it.source.type === 'file' ? it.source.path : undefined]) {
+      if (p) await this.env.files.remove(p).catch(() => undefined);
+    }
+    this.items = this.items.filter((i) => i.id !== id);
+    await this.releaseRecordDir(it);
+    await this.save();
+  }
+
+  /** F1: the record folder is shared by all items of one share. Remove it only when no other item that is not done uses it. */
+  private async releaseRecordDir(it: QueueItem): Promise<void> {
+    const dir = it.recordDir;
+    if (!dir) return;
+    if (this.items.some((o) => o !== it && o.recordDir === dir && o.phase !== 'done')) return;
+    await this.env.files.remove(dir).catch(() => undefined);
+  }
+
+  /** One pass over everything that is due. Returns when nothing is due. */
+  async run(): Promise<RunSummary> {
+    const summary: RunSummary = { processed: 0, failed: 0, authRequired: false };
+    for (let guard = 0; guard < 10_000; guard++) {
+      const due = this.items.find((i) => (i.status === 'queued' || i.status === 'retry') && i.nextAt <= this.env.now() && i.phase !== 'uploaded');
+      if (!due) break;
+      if (this.authRequired) break;
+      const ok = await this.step(due);
+      summary.processed++;
+      if (!ok) summary.failed++;
+    }
+    summary.authRequired = this.authRequired;
+    return summary;
+  }
+
+  /** Reads the "in the library since ..." feed and closes finished items. */
+  async refreshStatus(): Promise<void> {
+    const client = this.env.client();
+    if (!client) return;
+    const now = this.env.now();
+    if (now < this.statusNextAt) return;
+    const waiting = this.items.filter((i) => i.phase === 'uploaded' && i.status !== 'done');
+    if (waiting.length === 0) return;
+    try {
+      let since = Number((await this.env.kv.get(FEED_KEY)) ?? '0') || 0;
+      // The feed is per phone and ordered by update time; items we still wait for are matched by their server id.
+      for (let page = 0; page < 50; page++) {
+        const r = await client.listItems(since, 100);
+        for (const s of r.items) {
+          const it = this.items.find((i) => this.sid(i) === s.id);
+          if (!it) continue;
+          await this.applyServerState(it, s);
+        }
+        if (r.next === null) break;
+        since = r.next;
+        await this.env.kv.set(FEED_KEY, String(since));
+      }
+      // F5: a direct ask only for a few items that wait very long (the feed cursor can be ahead after a re-pair):
+      // at most 3 a round, each at most every 30 minutes.
+      const old = this.items
+        .filter((i) => i.phase === 'uploaded' && i.status === 'queued' && now - i.createdAt > 600_000 && now - (this.lastAsk.get(i.id) ?? 0) > 1_800_000)
+        .slice(0, 3);
+      for (const it of old) {
+        this.lastAsk.set(it.id, now);
+        try {
+          const g = await client.getItem(this.sid(it));
+          await this.applyServerState(it, g.item);
+        } catch (e) {
+          if (e instanceof ApiError && e.status === 404) {
+            it.phase = 'prepared';
+            it.status = 'queued';
+            it.nextAt = this.env.now();
+          } else throw e;
+        }
+      }
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 429) this.statusNextAt = now + Math.max(e.retryAfterMs ?? 0, 60_000); // C17: wait, no error state
+      else this.noteError(e);
+    }
+    await this.save();
+  }
+
+  private async applyServerState(it: QueueItem, s: { status: string; libraryAt: number | null; libraryName: string | null; message: string | null }) {
+    if (s.status === 'in-library') {
+      it.phase = 'done';
+      it.status = 'done';
+      it.libraryAt = s.libraryAt;
+      it.libraryName = s.libraryName;
+      it.reason = undefined;
+      await this.cleanup(it);
+    } else if (s.status === 'rejected') {
+      it.status = 'attention';
+      it.reason = s.message || 'The PC could not add this item.';
+    } else if (s.status === 'expired' || s.status === 'deleted') {
+      // F5: the server keeps a tombstone for this id. Do not resend it for ever: ask the person ("Try again" makes a new id).
+      it.status = 'attention';
+      it.gone = true;
+      it.reason = 'The server no longer has this item (it was not collected in time). Try again sends it as a new item.';
+    } else if (s.status === 'ready' || s.status === 'claimed') {
+      // F6: after a retry on the PC the item is ready again. Also the answer to a locked PUT: the bytes are there.
+      if (it.phase === 'created' || it.phase === 'prepared') it.phase = 'uploaded';
+      if (it.phase === 'uploaded' && it.status === 'attention') {
+        it.status = 'queued';
+        it.reason = undefined;
+      }
+    } else if (s.status === 'uploading' && it.phase === 'uploaded') {
+      // The server has no bytes: send them again.
+      it.phase = 'prepared';
+      it.status = 'queued';
+      it.nextAt = this.env.now();
+    }
+  }
+
+  /** Only after in-library: delete the local copy and the record folder (when no other item of the share needs it). */
+  private async cleanup(it: QueueItem): Promise<void> {
+    if (it.phase !== 'done') return;
+    try {
+      await this.env.keepPreview?.(it); // F9: the preview picture exists before the original goes
+    } catch {
+      /* no preview: the gallery shows a placeholder */
+    }
+    for (const p of [it.localPath, it.source.type === 'file' ? it.source.path : undefined]) {
+      if (p) await this.env.files.remove(p).catch(() => undefined);
+    }
+    it.localPath = undefined;
+    await this.releaseRecordDir(it);
+  }
+
+  private noteError(e: unknown): void {
+    if (e instanceof ApiError && e.authFailed) this.authRequired = true;
+  }
+
+  private async step(it: QueueItem): Promise<boolean> {
+    try {
+      switch (it.phase) {
+        case 'new':
+          await this.stepNew(it);
+          break;
+        case 'prepared':
+          await this.stepCreate(it);
+          break;
+        case 'created':
+          await this.stepUpload(it);
+          break;
+        default:
+          break;
+      }
+      if (it.phase !== 'done' && it.status !== 'attention') {
+        it.status = 'queued';
+        it.retries = 0;
+        it.reason = undefined;
+        it.nextAt = this.env.now();
+      }
+      await this.save();
+      return true;
+    } catch (e) {
+      await this.fail(it, e);
+      await this.save();
+      return false;
+    }
+  }
+
+  private async fail(it: QueueItem, e: unknown): Promise<void> {
+    this.note(it, 'error', e instanceof Error ? e.message.slice(0, 200) : String(e).slice(0, 200), { http: e instanceof ApiError ? e.status : undefined });
+    if (e instanceof ApiError) {
+      if (e.authFailed) {
+        this.authRequired = true;
+        it.reason = e.phoneRevoked ? 'This phone was removed. Pair again.' : 'Pair again: the phone token is not valid.';
+        it.status = 'queued'; // keep the queue; it waits for pairing
+        it.nextAt = this.env.now() + RETRY_WAITS_MS[0];
+        return;
+      }
+      if (e.code === 'ITEM_LOCKED') {
+        // F7a: the PC claimed the item or it expired. Read it and follow its state.
+        try {
+          const g = await this.requireClient().getItem(this.sid(it));
+          await this.applyServerState(it, g.item);
+          if (it.phase === 'uploaded' || it.phase === 'done' || it.status === 'attention') return;
+        } catch (e2) {
+          if (!(e2 instanceof ApiError) || e2.retryable) {
+            this.scheduleRetry(it, e.message);
+            return;
+          }
+        }
+        it.status = 'attention';
+        it.reason = e.message;
+        return;
+      }
+      if (e.code === 'BAD_HASH') {
+        // F7c: three tries, then ask the person.
+        it.hashFails = (it.hashFails ?? 0) + 1;
+        if (it.hashFails >= 3) {
+          it.status = 'attention';
+          it.reason = 'The server got different bytes three times. The file on the phone may be damaged.';
+          return;
+        }
+        this.scheduleRetry(it, e.message);
+        return;
+      }
+      if (e.code === 'UPLOAD_INCOMPLETE') {
+        this.scheduleRetry(it, e.message);
+        return;
+      }
+      if (e.retryable) {
+        this.scheduleRetry(it, e.message, e.retryAfterMs);
+        return;
+      }
+      it.status = 'attention';
+      it.reason = e.message;
+      return;
+    }
+    if (e instanceof ItemError && e.retryable) {
+      this.scheduleRetry(it, e.message, e.retryAfterMs);
+      return;
+    }
+    it.status = 'attention';
+    it.reason = e instanceof Error ? e.message : String(e);
+  }
+
+  private scheduleRetry(it: QueueItem, reason: string, retryAfterMs?: number): void {
+    it.retries += 1;
+    it.status = 'retry';
+    it.reason = reason;
+    it.nextAt = this.env.now() + retryDelay(it.retries, retryAfterMs);
+  }
+
+  // ---- phase new ----
+  private async stepNew(it: QueueItem): Promise<void> {
+    const src = it.source;
+    if (src.type === 'link' && src.bookmark) {
+      // F16: "Save this page" from the Safari extension: a bookmark, not the picture of the page.
+      it.pending = { ...(it.pending ?? {}), pageUrl: src.url, name: (src.title || urlName(src.url)).slice(0, 200) };
+      it.meta = this.buildMeta(it, { kind: 'link' });
+      it.meta.pageUrl = src.url;
+      it.phase = 'prepared';
+      return;
+    }
+    if (src.type === 'link') return this.resolveAndExpand(it, src.url);
+    if (src.type === 'remote') {
+      await this.env.files.mkdirs(this.env.mediaDir);
+      const tmp = `${this.env.mediaDir}/${it.id}.download`;
+      let res;
+      this.note(it, 'download', 'start', { path: tmp });
+      try {
+        res = await this.env.files.download(src.url, tmp, { ...(this.env.downloadHeaders ?? {}), ...(src.headers ?? {}) });
+      } catch (e) {
+        this.note(it, 'download', 'error', { path: tmp, error: String((e as Error)?.message ?? e) });
+        throw new ItemError(`Download interrupted: ${String((e as Error)?.message ?? e)}`, true);
+      }
+      const wrote = await this.env.files.exists(tmp).catch(() => false);
+      const wroteBytes = wrote ? await this.env.files.size(tmp).catch(() => undefined) : undefined;
+      this.note(it, 'download', `HTTP ${res.status}, ${res.contentType ?? 'no picture type'}`, { http: res.status, bytes: wroteBytes, path: tmp, exists: wrote, native: res.detail?.native });
+      if (res.status >= 500 || res.status === 429) throw new ItemError(`Download failed (HTTP ${res.status}).`, true, res.status === 429 ? 600_000 : undefined);
+      if ([401, 403, 404, 410].includes(res.status) && src.pageUrl && !it.urlRefreshed) {
+        // F7b: the CDN address has a time limit. Read the post again and take the same slide.
+        it.urlRefreshed = true;
+        const again = await resolveLink(src.pageUrl, this.env.fetch, this.env.pause);
+        const slide = again.slides[Math.max(0, (it.pending?.group?.index ?? 1) - 1)];
+        if (again.ok && slide) {
+          it.source = { ...src, url: slide.url };
+          throw new ItemError('The picture address was old. Trying the new address.', true);
+        }
+      }
+      if (res.status < 200 || res.status >= 300) throw new ItemError(`The address no longer gives the file (HTTP ${res.status}).`, false);
+      if (res.contentType === null && isInstagramUrl(src.pageUrl ?? src.url)) {
+        // F8: an error page with HTTP 200 must not be saved as a picture.
+        await this.env.files.remove(tmp).catch(() => undefined);
+        throw new ItemError('The address gave no picture or video (maybe a login page).', true, 600_000);
+      }
+      if (!wrote) {
+        // The download says it worked but there is no file where it was asked to write (fix round 2): look again later.
+        throw new ItemError(`The download finished (HTTP ${res.status}) but no file is at ${tmp}.`, true);
+      }
+      const ext = typeFromName(src.url).ext || extFromContentType(res.contentType) || (it.pending?.kind === 'video' ? 'mp4' : 'jpg');
+      const dest = `${this.env.mediaDir}/${it.id}.${ext}`;
+      await this.env.files.move(tmp, dest);
+      this.note(it, 'move', 'to the media folder', { path: dest, exists: await this.env.files.exists(dest).catch(() => false) });
+      await this.prepareFile(it, dest, it.pending?.name ?? `${it.id}.${ext}`, res.contentType ?? undefined);
+      return;
+    }
+    // local file from the share extension
+    await this.env.files.mkdirs(this.env.mediaDir);
+    const stored = src.path.split('/').pop() || 'file';
+    await this.prepareFile(it, src.path, src.originalName ?? stored, src.mime);
+  }
+
+  /** Measures a local file, converts HEIC, hashes it and builds the meta. `displayName` gives the name; the type comes from the stored path. */
+  private async prepareFile(it: QueueItem, path: string, displayName: string, mimeHint?: string): Promise<void> {
+    let file = path;
+    const t = typeFromName(path);
+    const origExt = isHeic(displayName) ? 'heic' : t.ext;
+    let kind: ItemKind = t.kind;
+    let mime = t.mime !== 'application/octet-stream' ? t.mime : (mimeHint ?? t.mime);
+    if (kind === 'file' && mime.startsWith('image/')) kind = 'image';
+    if (kind === 'file' && mime.startsWith('video/')) kind = 'video';
+    let ext = t.ext || 'bin';
+    if (isHeic(path) || origExt === 'heic' || origExt === 'heif') {
+      const jpg = `${this.env.mediaDir}/${it.id}.jpg`;
+      await this.env.files.heicToJpeg(file, jpg);
+      file = jpg;
+      ext = 'jpg';
+      mime = 'image/jpeg';
+      kind = 'image';
+    }
+    if (!(await this.env.files.exists(file))) {
+      this.note(it, 'prepare', 'file missing', { path: file, exists: false });
+      throw new ItemError(`The saved file is missing on the phone (${file.split('/').slice(-2).join('/')}).`, false);
+    }
+    const size = await this.env.files.size(file);
+    if (size <= 0) throw new ItemError('The file is empty.', false);
+    const sha256 = await this.env.files.sha256(file);
+    const base = stripExtension(displayName).replace(/[\/:*?"<>|]/g, '_').slice(0, 150) || it.id.slice(0, 8);
+    it.localPath = file;
+    it.meta = this.buildMeta(it, { kind, fileName: `${base}.${ext}`, mime, size, sha256 });
+    it.phase = 'prepared';
+  }
+
+  private baseName(it: QueueItem, fileName?: string): string {
+    if (it.pending?.name) return it.pending.name;
+    if (fileName) return stripExtension(fileName);
+    return it.id.slice(0, 8);
+  }
+
+  private buildMeta(it: QueueItem, f: { kind: ItemKind; fileName?: string; mime?: string; size?: number; sha256?: string }): ItemMeta {
+    const p = it.pending ?? {};
+    const d = it.details;
+    const notes = d.notes?.trim() ? d.notes.trim() : undefined;
+    const meta: ItemMeta = {
+      v: 1,
+      id: it.id,
+      kind: f.kind,
+      name: this.baseName(it, f.fileName).slice(0, 200),
+      capturedAt: it.createdAt,
+      source: it.itemSource,
+      app: this.env.app,
+    };
+    if (f.kind !== 'link') {
+      meta.fileName = f.fileName;
+      meta.mime = cleanMime(f.mime);
+      meta.size = f.size;
+      meta.sha256 = f.sha256;
+    }
+    if (it.source.type === 'remote') meta.sourceUrl = it.source.url.slice(0, 8192);
+    if (p.pageUrl) meta.pageUrl = p.pageUrl;
+    if (p.author) meta.author = p.author;
+    if (p.caption) meta.caption = p.caption.slice(0, 20000);
+    if (p.group) meta.group = p.group;
+    if (d.tags?.length) meta.tags = d.tags.slice(0, 100);
+    if (d.folderId) meta.folderId = d.folderId;
+    if (d.folderPath?.length) meta.folderPath = d.folderPath;
+    if (notes) meta.notes = notes;
+    if (typeof d.rating === 'number' && d.rating > 0) meta.rating = Math.min(5, Math.round(d.rating));
+    return meta;
+  }
+
+  /** A link: resolve to media (becomes 1..N remote items), or keep it as a bookmark. */
+  private async resolveAndExpand(it: QueueItem, url: string): Promise<void> {
+    // F8: study step 8, 3 seconds between two posts of Instagram.
+    if (isInstagramUrl(url)) {
+      if (this.lastIgAt && this.env.now() - this.lastIgAt < 3000) await this.env.pause();
+      this.lastIgAt = this.env.now();
+    }
+    const r = await resolveLink(url, this.env.fetch, this.env.pause);
+    if (isInstagramUrl(url)) this.lastIgAt = this.env.now();
+    this.note(it, 'resolve', r.ok ? `${r.slides.length} slide(s)` : `no media (${r.note ?? 'none'})`, { native: JSON.stringify(r.tried).slice(0, 400) });
+    if (!r.ok && r.tried.some((t) => t.status === 429)) {
+      throw new ItemError('Instagram asks to wait (429). The phone tries again later.', true, 600_000);
+    }
+    if (!r.ok || r.slides.length === 0) {
+      // Contract 5.1 rule 4: no media -> a link item (the PC saves a bookmark).
+      if (r.tried.length > 0 && r.tried.every((t) => t.status !== null && t.status >= 500)) {
+        throw new ItemError('The site did not answer (server error).', true);
+      }
+      if (r.tried.length > 0 && r.tried.every((t) => t.status === null)) {
+        throw new ItemError('No connection to the site.', true);
+      }
+      it.pending = { ...(it.pending ?? {}), pageUrl: r.pageUrl, name: (r.title ?? urlName(r.pageUrl)).slice(0, 200), author: r.author, caption: r.caption };
+      it.meta = this.buildMeta(it, { kind: 'link' });
+      it.meta.pageUrl = r.pageUrl;
+      it.phase = 'prepared';
+      return;
+    }
+    const count = r.slides.length;
+    const groupKey = r.code ? `ig:${r.code}` : `web:${hashText(r.pageUrl)}`;
+    const makeGroup = (index: number): GroupInfo | undefined => (count > 1 ? { key: groupKey, index, count } : undefined);
+    const pendingFor = (index: number, slide: (typeof r.slides)[number]) => {
+      const author = r.author ?? '';
+      let name: string;
+      if (r.code) name = count > 1 ? `${author} ${r.code} ${index} of ${count}`.trim() : `${author} ${r.code}`.trim();
+      else name = (r.title ?? urlName(r.pageUrl)).slice(0, 200) + (count > 1 ? ` ${index} of ${count}` : '');
+      return {
+        group: makeGroup(index),
+        author: r.author,
+        caption: r.caption,
+        pageUrl: r.pageUrl,
+        name,
+        sourceUrl: slide.url,
+        kind: slide.kind as ItemKind,
+      };
+    };
+    // This item becomes slide 1; the other slides are new items next to it.
+    it.source = { type: 'remote', url: r.slides[0].url, pageUrl: r.pageUrl };
+    it.pending = pendingFor(1, r.slides[0]);
+    if (r.slides[0].coverOnly && r.code) it.details = { ...it.details, notes: joinNotes(it.details.notes, 'video not available (cover picture only)') };
+    for (let i = 1; i < r.slides.length; i++) {
+      const slide = r.slides[i];
+      const details = { ...it.details };
+      this.items.push({
+        id: this.env.uuid(),
+        createdAt: it.createdAt,
+        phase: 'new',
+        status: 'queued',
+        source: { type: 'remote', url: slide.url, pageUrl: r.pageUrl },
+        details: slide.coverOnly ? { ...details, notes: joinNotes(details.notes, 'video not available (cover picture only)') } : details,
+        itemSource: it.itemSource,
+        pending: pendingFor(i + 1, slide),
+        retries: 0,
+        nextAt: this.env.now(),
+        recordDir: it.recordDir,
+      });
+    }
+    // stays phase 'new': the next step downloads slide 1
+  }
+
+  // ---- phase prepared / created ----
+  private requireClient(): InboxClient {
+    const c = this.env.client();
+    if (!c) {
+      this.authRequired = true;
+      throw new ApiError(401, 'UNAUTHORIZED', 'This phone is not paired yet.');
+    }
+    return c;
+  }
+
+  private async stepCreate(it: QueueItem): Promise<void> {
+    const client = this.requireClient();
+    if (!it.meta) throw new ItemError('Internal error: no item data.', false);
+    const r = await client.createItem(it.meta);
+    this.note(it, 'create', `server says ${r.item.status}, upload ${r.upload.mode}`);
+    it.upload = r.upload;
+    if (r.item.status === 'in-library') {
+      await this.applyServerState(it, r.item);
+      return;
+    }
+    if (it.meta.kind === 'link' || r.upload.mode === 'none' || r.upload.mode === 'done' || r.item.status === 'ready') {
+      it.phase = 'uploaded';
+      return;
+    }
+    it.phase = 'created';
+  }
+
+  private async stepUpload(it: QueueItem): Promise<void> {
+    const client = this.requireClient();
+    if (!it.meta || !it.localPath) throw new ItemError('Internal error: no local file.', false);
+    if (!(await this.env.files.exists(it.localPath))) throw new ItemError('The local copy is missing, so the file cannot be sent.', false);
+    // F11: a stored event of an earlier upload may arrive late. If the server has the bytes, do not send them again.
+    try {
+      const g = await client.getItem(this.sid(it));
+      if (['ready', 'claimed', 'in-library'].includes(g.item.status)) {
+        it.phase = 'uploaded';
+        await this.applyServerState(it, g.item);
+        return;
+      }
+    } catch (e) {
+      if (e instanceof ApiError && e.authFailed) throw e;
+    }
+    await this.env.files.mkdirs(this.env.scratchDir);
+    const info = it.upload as UploadInfo | undefined;
+    await client.uploadBytes(it.meta, info ?? { mode: 'single', partSize: null, partCount: null, parts: null }, it.localPath, this.env.scratchDir);
+    it.phase = 'uploaded';
+    this.note(it, 'upload', 'bytes sent', { bytes: it.meta.size });
+  }
+
+  summary(): { total: number; queued: number; retry: number; attention: number; waiting: number; done: number } {
+    const c = { total: this.items.length, queued: 0, retry: 0, attention: 0, waiting: 0, done: 0 };
+    for (const i of this.items) {
+      if (i.status === 'done') c.done++;
+      else if (i.status === 'attention') c.attention++;
+      else if (i.status === 'retry') c.retry++;
+      else if (i.phase === 'uploaded') c.waiting++;
+      else c.queued++;
+    }
+    return c;
+  }
+}
+
+export function joinNotes(a: string | undefined, b: string): string {
+  return [a?.trim(), b].filter(Boolean).join('\n');
+}
+
+export function urlName(url: string): string {
+  try {
+    const m = /^https?:\/\/([^/?#]+)([^?#]*)/i.exec(url);
+    if (!m) return url.slice(0, 80);
+    const path = m[2].replace(/\/+$/, '');
+    return (m[1] + path).slice(0, 120);
+  } catch {
+    return url.slice(0, 80);
+  }
+}
+
+export function hashText(text: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(16);
+}

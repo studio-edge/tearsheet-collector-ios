@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Save to TEARSHEET",
+  "description": "Saves the page or a picture of the page to your TEARSHEET library.",
+  "version": "1.0",
+  "background": {
+    "scripts": ["background.js"],
+    "persistent": false
+  },
+  "permissions": ["activeTab", "scripting", "nativeMessaging", "contextMenus"],
+  "action": {
+    "default_title": "Save to TEARSHEET",
+    "default_popup": "popup.html"
+  }
+}

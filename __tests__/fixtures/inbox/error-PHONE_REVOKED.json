@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "PHONE_REVOKED",
+    "message": "fixture message of PHONE_REVOKED"
+  }
+}

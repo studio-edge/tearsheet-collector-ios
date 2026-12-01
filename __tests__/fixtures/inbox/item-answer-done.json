@@ -1,0 +1,56 @@
+{
+  "v": 1,
+  "item": {
+    "id": "22222222-2222-4222-8222-222222222201",
+    "phoneId": "00000000000000000000000000000001",
+    "status": "ready",
+    "createdAt": 1796000000000,
+    "updatedAt": 1796000000001,
+    "attempts": 0,
+    "message": null,
+    "file": {
+      "state": "complete",
+      "size": 245760,
+      "parts": null
+    },
+    "claim": null,
+    "libraryAt": null,
+    "libraryId": null,
+    "libraryName": null,
+    "assetId": null,
+    "meta": {
+      "v": 1,
+      "capturedAt": 1796000000000,
+      "app": {
+        "version": "1.0.0",
+        "build": "1"
+      },
+      "id": "22222222-2222-4222-8222-222222222201",
+      "kind": "image",
+      "name": "studio.edge poster",
+      "fileName": "a1b2c3.jpg",
+      "mime": "image/jpeg",
+      "size": 245760,
+      "sha256": "f0642d81c9b57036da0fb67da1717ad6d8296325f654a9371b1302c0e8cac635",
+      "width": 1080,
+      "height": 1350,
+      "sourceUrl": "https://cdn.example.test/p/a1b2c3.jpg",
+      "pageUrl": "https://www.instagram.com/p/ABC123/",
+      "tags": [
+        "Halftone",
+        "Poster"
+      ],
+      "folderId": "f1",
+      "notes": "for the poster board",
+      "rating": 4,
+      "source": "share"
+    }
+  },
+  "upload": {
+    "mode": "done",
+    "partSize": null,
+    "partCount": null,
+    "parts": null
+  },
+  "created": true
+}

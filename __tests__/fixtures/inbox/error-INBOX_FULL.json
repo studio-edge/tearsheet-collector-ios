@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "INBOX_FULL",
+    "message": "fixture message of INBOX_FULL"
+  }
+}

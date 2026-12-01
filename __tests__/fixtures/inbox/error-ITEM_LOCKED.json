@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "ITEM_LOCKED",
+    "message": "fixture message of ITEM_LOCKED"
+  }
+}

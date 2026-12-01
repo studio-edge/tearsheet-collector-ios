@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "RATE_LIMITED",
+    "message": "fixture message of RATE_LIMITED"
+  }
+}

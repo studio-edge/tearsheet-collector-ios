@@ -1,0 +1,51 @@
+appId: net.studioedge.tearsheet.collector
+---
+# Gallery with 1,000 fake items (test tool in Settings). No server needed.
+- launchApp
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "Add 1000 test items to the gallery"
+- tapOn: "Add 1000 test items to the gallery"
+- tapOn: "Gallery"
+- extendedWaitUntil:
+    visible: "tile Test item.*"
+    timeout: 20000
+- takeScreenshot: gallery-grid
+# scroll a long way without a crash
+- scroll
+- scroll
+- scroll
+- scroll
+- takeScreenshot: gallery-scrolled
+# search
+- tapOn: "Search name, note, tags, address"
+- inputText: "Test item 77"
+- assertVisible: "tile Test item 77"
+- takeScreenshot: gallery-search
+- eraseText: 20
+# filters: kind, state, stars cycle by tapping
+- tapOn: "All kinds"
+- assertVisible: "Pictures"
+- takeScreenshot: gallery-kind-filter
+# item view and edit (the list is windowed and scrolled: go back to the top first)
+- hideKeyboard
+- scrollUntilVisible:
+    element: "tile Test item 0"
+    direction: UP
+    timeout: 40000
+- tapOn: "tile Test item 0"
+- assertVisible: "Delete from phone"
+- assertVisible: "Edits made now stay on this phone only."
+- tapOn: "Edit"
+- assertVisible: "Save changes"
+- takeScreenshot: gallery-item-edit
+- tapOn: "Cancel edit"
+- tapOn: "Close"
+# select many
+- tapOn: "Select"
+- tapOn: "tile Test item 0"
+- assertVisible: "1 selected"
+- takeScreenshot: gallery-select
+- tapOn: "Add tags"
+- assertVisible: "Add tags to 1 item(s)"
+- tapOn: "Cancel"
