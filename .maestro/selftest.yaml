@@ -1,0 +1,15 @@
+appId: net.studioedge.tearsheet.collector
+---
+# Diagnostics, "Run self-test": download of the small test picture from the public repository, move, check, hash,
+# a read-only call to the server (the app is paired with the mock server).
+- launchApp
+- tapOn: "Diagnostics"
+- tapOn: "Run self-test"
+- extendedWaitUntil:
+    visible: "OK +sha-256.*"
+    timeout: 60000
+- assertVisible: "OK +download.*"
+- assertVisible: "OK +move.*"
+- assertVisible: "OK +server me.*"
+- assertNotVisible: "FAIL.*"
+- takeScreenshot: selftest

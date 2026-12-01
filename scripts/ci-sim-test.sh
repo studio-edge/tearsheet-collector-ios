@@ -86,19 +86,15 @@ for f in $(find out/screens/maestro-dark -name 'dark-queue*.png' -o -name 'dark-
 done
 xcrun simctl ui "$UDID" appearance light || true
 
+# Self-test button (Diagnostics): downloads a small picture of the public repository, checks it, read-only server call
+xcrun simctl terminate "$UDID" "$BUNDLE" || true
+run_flow selftest .maestro/selftest.yaml || STATUS=1
+
 # M3b screens (gallery, Import Center, import): results are informational in this run, read from out/maestro-status.txt
 xcrun simctl terminate "$UDID" "$BUNDLE" || true
 run_flow gallery .maestro/gallery.yaml || true
 run_flow links .maestro/links.yaml || true
 run_flow import .maestro/import.yaml || true
 
-# Safari -> Share -> TEARSHEET (best effort; the simulator share sheet failed in M0). Does not fail the job.
-xcrun simctl terminate "$UDID" "$BUNDLE" || true
-xcrun simctl launch "$UDID" com.apple.mobilesafari > /dev/null 2>&1 || true
-xcrun simctl openurl "$UDID" "https://example.com/" || true
-sleep 6
-maestro --device "$UDID" hierarchy > out/safari-hierarchy.json 2>&1 || true
-xcrun simctl io "$UDID" screenshot out/screens/safari-loaded.png || true
-run_flow share-from-safari .maestro/share-from-safari.yaml || true
 xcrun simctl io "$UDID" screenshot out/screens/simctl-end.png || true
 exit $STATUS

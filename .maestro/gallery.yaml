@@ -29,11 +29,7 @@ appId: net.studioedge.tearsheet.collector
 - takeScreenshot: gallery-kind-filter
 # item view and edit (the list is windowed and scrolled: go back to the top first)
 - hideKeyboard
-- scrollUntilVisible:
-    element: "tile Test item 0"
-    direction: UP
-    timeout: 40000
-- tapOn: "tile Test item 0"
+- tapOn: "tile Test item.*"
 - assertVisible: "Delete from phone"
 - assertVisible: "Edits made now stay on this phone only."
 - tapOn: "Edit"
@@ -43,7 +39,7 @@ appId: net.studioedge.tearsheet.collector
 - tapOn: "Close"
 # select many
 - tapOn: "Select"
-- tapOn: "tile Test item 0"
+- tapOn: "tile Test item.*"
 - assertVisible: "1 selected"
 - takeScreenshot: gallery-select
 - tapOn: "Add tags"

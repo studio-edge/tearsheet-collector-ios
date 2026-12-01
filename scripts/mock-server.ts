@@ -47,6 +47,7 @@ const PAGES: Record<string, string> = {
   SLOW1: single('slow'),
   NET1: single('net1'),
   NET2: single('net2'),
+  LEG1: single('leg1'),
 };
 
 createServer(async (req, res) => {

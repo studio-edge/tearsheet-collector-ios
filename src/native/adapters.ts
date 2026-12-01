@@ -14,6 +14,12 @@ export const bgTransfers: BgTransfers | null = nativePort
   ? new BgTransfers({ port: nativePort, sleep: (ms) => new Promise<void>((r) => setTimeout(r, ms)) })
   : null;
 
+/** Test only (settings.legacyMove): use the JavaScript File.move for moves. */
+let legacyMove = false;
+export function setLegacyMove(v: boolean) {
+  legacyMove = v;
+}
+
 export function sniffMime(bytes: Uint8Array): string | null {
   const b = bytes;
   if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
@@ -100,7 +106,7 @@ export const nativeFiles: QueueFiles & PartFiles = {
     if (asFile.exists) asFile.delete();
   },
   async move(from, to) {
-    if (nativeBackground) {
+    if (nativeBackground && !legacyMove) {
       await nativeBackground.moveFile(from, to);
       return;
     }

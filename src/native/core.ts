@@ -15,7 +15,7 @@ import { parseRecord } from '../inbox/record';
 import { nativeBackground } from '../../modules/tearsheet-background';
 import { groupDirectory } from './group';
 import { makeThumb } from './thumbs';
-import { FileKV, nativeFiles, nativeUploader } from './adapters';
+import { setLegacyMove, FileKV, nativeFiles, nativeUploader } from './adapters';
 
 const TOKEN_KEY = 'tearsheet.phoneToken';
 
@@ -145,6 +145,7 @@ export class AppCore {
     }
     await this.queue.load();
     this.loaded = true;
+    setLegacyMove(this.settings.legacyMove);
     await this.writeGroupSettings();
     await this.writeAuthFile();
     try {

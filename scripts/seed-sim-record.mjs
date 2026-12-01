@@ -16,7 +16,7 @@ if (!group) {
 // a valid 1x1 PNG
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 // SEED_TESTHOST=http://127.0.0.1:47999 : the app sends Instagram page requests to the mock server (state/settings.json).
-if (process.env.SEED_TESTHOST !== undefined) {
+if (process.env.SEED_TESTHOST !== undefined || process.env.SEED_SETTINGS) {
   const sd = join(group, 'state');
   mkdirSync(sd, { recursive: true });
   const f = join(sd, 'settings.json');
@@ -28,7 +28,8 @@ if (process.env.SEED_TESTHOST !== undefined) {
       cur = {};
     }
   }
-  writeFileSync(f, JSON.stringify({ ...cur, testHost: process.env.SEED_TESTHOST }));
+  const extra = process.env.SEED_SETTINGS ? JSON.parse(process.env.SEED_SETTINGS) : {};
+  writeFileSync(f, JSON.stringify({ ...cur, ...(process.env.SEED_TESTHOST !== undefined ? { testHost: process.env.SEED_TESTHOST } : {}), ...extra }));
 }
 const link = process.env.SEED_LINK;
 const dir = join(group, 'inbox', id);

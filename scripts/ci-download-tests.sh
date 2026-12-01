@@ -111,6 +111,19 @@ sleep 6
 check network-on-sent --expect NET1:1:uploaded --wait 300
 record_state net1
 
+# ---- 5b. reproduction of the real-iPhone fault: the old way to move a file (JavaScript File.move) ----
+stop_app
+SEED_SETTINGS='{"legacyMove":true}' SEED_TESTHOST="$MOCK" SEED_LINK="https://www.instagram.com/p/LEG1/" node scripts/seed-sim-record.mjs "$GROUP_DIR" 20261201-130008-LEG1 >> out/seed.log 2>&1
+start_app
+if node scripts/check-queue.mjs "$GROUP_DIR/state" --expect LEG1:1:uploaded --wait 120 > out/dl/legacy-move-repro.txt 2>&1; then
+  echo "INFO legacy-move: the old File.move also worked in the simulator (not the cause here)" | tee -a out/dl/status.txt
+else
+  echo "INFO legacy-move: the old File.move FAILS in the simulator (reproduced, see out/dl/legacy-move-repro.txt)" | tee -a out/dl/status.txt
+fi
+stop_app
+SEED_SETTINGS='{"legacyMove":false}' node scripts/seed-sim-record.mjs "$GROUP_DIR" 20261201-130009-NOP >> out/seed.log 2>&1 || true
+rm -rf "$GROUP_DIR/inbox/20261201-130009-NOP"
+
 # ---- 6. real Instagram, small (only when IG_URLS is given: at most 2 posts, 5 seconds apart) ----
 if [ -n "${IG_URLS:-}" ]; then
   stop_app

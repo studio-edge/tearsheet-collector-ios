@@ -156,6 +156,8 @@ export interface Settings {
   otaUrl: string;
   /** Test only: when set, requests to https://www.instagram.com/ go to this address (the mock server of the simulator tests). */
   testHost: string;
+  /** Test only: move downloaded files with the JavaScript File.move of expo-file-system (the old way), to reproduce a fault. */
+  legacyMove: boolean;
   otaEnabled: boolean;
   /** Gallery grid: pictures per row (M3b). */
   gridColumns: number;
@@ -171,6 +173,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoForInstagram: true,
   otaUrl: '',
   testHost: '',
+  legacyMove: false,
   otaEnabled: false,
   gridColumns: 3,
   importMode: 'details',
