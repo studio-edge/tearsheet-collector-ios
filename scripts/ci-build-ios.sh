@@ -52,7 +52,7 @@ if [ "$MODE" = "device" ]; then
 else
   xcodebuild -workspace "$WS" -scheme "$SCHEME" -configuration Release \
     -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim \
-    ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" \
+    ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" \
     build > out/xcodebuild-sim.log 2>&1 || { tail -80 out/xcodebuild-sim.log; exit 1; }
   tail -5 out/xcodebuild-sim.log
   APP="$(ls -d build/sim/Build/Products/Release-iphonesimulator/*.app | head -1)"

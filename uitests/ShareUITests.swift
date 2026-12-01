@@ -93,4 +93,69 @@ final class ShareUITests: XCTestCase {
             note("08-save", "no Save button (Auto Save mode, or the form did not show)")
         }
     }
+
+    /// Safari: the page is opened before the test with simctl openurl. Open the share sheet from the toolbar and choose TEARSHEET.
+    func testShareFromSafari() throws {
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        safari.activate()
+        sleep(4)
+        for label in ["Continue", "Not Now", "Done"] {
+            let b = safari.buttons[label]
+            if b.waitForExistence(timeout: 2) { b.tap(); sleep(1) }
+        }
+        shot("s01-safari")
+        note("s01-safari-tree", safari.debugDescription)
+        // the share button: directly in the toolbar, or in the "..." menu (iOS 26 layout)
+        var share = safari.buttons["Share"]
+        if !share.waitForExistence(timeout: 3) {
+            let more = safari.buttons["More"]
+            if more.exists { more.tap() } else { safari.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.93)).tap() }
+            sleep(1)
+            shot("s02-menu")
+            note("s02-menu-tree", safari.debugDescription)
+            share = safari.buttons["Share"]
+        }
+        guard share.waitForExistence(timeout: 5) else {
+            note("s03-share", "FAIL: no Share button in Safari")
+            XCTFail("no Share button in Safari")
+            return
+        }
+        share.tap()
+        sleep(2)
+        shot("s03-share-sheet")
+        note("s03-share-tree", safari.debugDescription)
+        let named = NSPredicate(format: "label BEGINSWITH %@", "TEARSHEET")
+        func find() -> XCUIElement { safari.descendants(matching: .any).matching(named).firstMatch }
+        var tearsheet = find()
+        if !tearsheet.exists {
+            let more = safari.buttons["More"]
+            if more.waitForExistence(timeout: 3) {
+                more.tap()
+                sleep(1)
+                let sw = safari.switches["TEARSHEET"]
+                if sw.waitForExistence(timeout: 3), (sw.value as? String) == "0" { sw.tap() }
+                let done = safari.buttons["Done"]
+                if done.exists { done.tap() }
+                sleep(1)
+                tearsheet = find()
+            }
+        }
+        guard tearsheet.waitForExistence(timeout: 5) else {
+            note("s04-tearsheet", "FAIL: TEARSHEET not in the Safari share sheet")
+            shot("s04-no-tearsheet")
+            XCTFail("TEARSHEET not in the Safari share sheet")
+            return
+        }
+        tearsheet.tap()
+        sleep(3)
+        shot("s05-extension-form")
+        let save = safari.buttons["Save"]
+        if save.waitForExistence(timeout: 5) {
+            save.tap()
+            sleep(2)
+            shot("s06-saved")
+        } else {
+            note("s06-save", "no Save button (Auto Save mode, or the form did not show)")
+        }
+    }
 }

@@ -13,7 +13,10 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const REPO = 'studio-edge/tearsheet-ios';
+// The runs and artifacts are in the PUBLIC repository; the checked .ipa is published in the PRIVATE repository
+// (the download place of the owner). The artifacts are deleted from GitHub right after the download.
+const REPO = 'studio-edge/tearsheet-ios'; // releases
+const RUN_REPO = 'studio-edge/tearsheet-collector-ios'; // runs and artifacts
 
 function gh(args) {
   return execFileSync('gh', args, { cwd: root, encoding: 'utf8' });
@@ -56,10 +59,13 @@ if (cmd === 'prepare') {
   const n = currentBuild();
   const tag = `build-${n}`;
   const dir = join(root, 'dist', 'ci', String(runId));
-  rmSync(join(dir, 'ipa'), { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
-  gh(['run', 'download', String(runId), '--repo', REPO, '--name', 'ipa', '--dir', join(dir, 'ipa')]);
   const ipa = join(dir, 'ipa', 'TEARSHEET-Collector-unsigned.ipa');
+  if (!existsSync(ipa)) {
+    // not fetched yet: node scripts/ci-fetch.mjs <run id> ipa downloads it and deletes the artifact on GitHub
+    rmSync(join(dir, 'ipa'), { recursive: true, force: true });
+    gh(['run', 'download', String(runId), '--repo', RUN_REPO, '--name', 'ipa', '--dir', join(dir, 'ipa')]);
+  }
   if (!existsSync(ipa)) throw new Error('no .ipa in the artifact');
   const report = join(dir, 'ipa-check.json');
   let r = spawnSync('py', [join(root, 'scripts/check_ipa.py'), ipa, report], { cwd: root, encoding: 'utf8' });

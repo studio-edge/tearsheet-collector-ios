@@ -12,6 +12,14 @@ on:
         description: 'Real Instagram test: up to 2 public post addresses, separated by a space (empty = none)'
         required: false
         default: ''
+      runner:
+        description: 'macOS runner label (default macos-latest)'
+        required: false
+        default: 'macos-latest'
+      uitest:
+        description: 'Run the Share sheet UI test (true or false)'
+        required: false
+        default: 'true'
 
 concurrency:
   group: ios-${{ github.ref }}
@@ -52,7 +60,7 @@ jobs:
   ios:
     needs: check
     if: github.repository_owner == 'studio-edge' && github.actor == 'studio-edge' && (github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[mac]')))
-    runs-on: macos-latest
+    runs-on: ${{ github.event.inputs.runner || 'macos-latest' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -112,7 +120,7 @@ jobs:
           IG_URLS: ${{ github.event.inputs.ig_urls }}
         run: bash scripts/ci-sim-test.sh
       - name: Share sheet in the simulator, one try with XCUITest and Photos (only with [uitest] in the commit message)
-        if: always() && contains(github.event.head_commit.message, '[uitest]')
+        if: always() && (contains(github.event.head_commit.message, '[uitest]') || github.event.inputs.uitest == 'true')
         continue-on-error: true
         run: bash scripts/ci-share-uitest.sh
       - name: Upload simulator app, screens and logs

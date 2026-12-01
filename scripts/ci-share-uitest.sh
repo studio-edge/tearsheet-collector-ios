@@ -11,9 +11,11 @@ xcrun simctl addmedia "$UDID" assets/icon.png 2>&1 | tee -a out/uitest/log.txt |
 ruby scripts/add-ui-tests.rb 2>&1 | tee -a out/uitest/log.txt || { echo "add-ui-tests failed" | tee -a out/uitest/log.txt; exit 0; }
 WS="$(ls -d ios/*.xcworkspace | head -1)"
 SCHEME="$(basename "$WS" .xcworkspace)"
+xcrun simctl openurl "$UDID" "http://127.0.0.1:47999/page" > /dev/null 2>&1 || true
+sleep 6
 xcodebuild test -workspace "$WS" -scheme "$SCHEME" -configuration Release -sdk iphonesimulator \
   -destination "id=$UDID" -only-testing:ShareUITests -derivedDataPath build/uitest \
-  -resultBundlePath out/uitest/result.xcresult ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+  -resultBundlePath out/uitest/result.xcresult ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES \
   CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" \
   > out/uitest/xcodebuild.log 2>&1
 echo "xcodebuild test exit=$?" | tee -a out/uitest/log.txt
