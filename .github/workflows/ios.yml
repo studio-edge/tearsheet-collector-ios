@@ -22,7 +22,7 @@ on:
         default: 'true'
 
 concurrency:
-  group: ios-${{ github.ref }}
+  group: ios-${{ github.ref }}-${{ github.event.inputs.runner }}
   cancel-in-progress: true
 
 jobs:
