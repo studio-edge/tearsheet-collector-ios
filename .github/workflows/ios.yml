@@ -143,5 +143,6 @@ jobs:
             out/*.ips
             out/state-*
             out/dl
+            out/crash
             out/uitest
           if-no-files-found: warn

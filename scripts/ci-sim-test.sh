@@ -94,9 +94,15 @@ run_flow selftest .maestro/selftest.yaml || STATUS=1
 
 # M3b screens (gallery, Import Center, import): results are informational in this run, read from out/maestro-status.txt
 xcrun simctl terminate "$UDID" "$BUNDLE" || true
-run_flow gallery .maestro/gallery.yaml || true
-collect_state "$GROUP_DIR" aftergallery
-xcrun simctl spawn "$UDID" log show --last 20m --style compact --predicate 'process == "TEARSHEETCollector"' 2>/dev/null | grep -v -E "BoardServices|XPCErrors|SecTrust|dt.xctest" | tail -300 > out/applog-gallery-full.txt || true
+# the gallery flow three times in a row (fix round 3), with crash reports and the full log of the app process
+mkdir -p out/crash
+for n in 1 2 3; do
+  run_flow "gallery$n" .maestro/gallery.yaml || true
+  collect_state "$GROUP_DIR" "aftergallery$n"
+  cp "$HOME"/Library/Logs/DiagnosticReports/*.ips out/crash/ 2>/dev/null || true
+done
+xcrun simctl spawn "$UDID" log show --last 60m --style compact --predicate 'process == "TEARSHEETCollector"' 2>/dev/null | gzip > out/crash/applog-full.txt.gz || true
+ls -la out/crash > out/crash/list.txt 2>&1 || true
 run_flow links .maestro/links.yaml || true
 run_flow import .maestro/import.yaml || true
 
