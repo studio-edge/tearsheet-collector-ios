@@ -24,7 +24,7 @@ export async function makeThumb(path: string, kind: string, fileName: string): P
   const out = await manipulateAsync(src, [{ resize: { width: 1024 } }], { compress: 0.6, format: SaveFormat.JPEG });
   const dest = new File(dir.uri, fileName);
   if (dest.exists) dest.delete();
-  new File(out.uri).move(dest);
+  await new File(out.uri).move(dest);
   return dest.uri;
 }
 

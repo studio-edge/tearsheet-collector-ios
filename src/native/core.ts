@@ -14,6 +14,7 @@ import { DEFAULT_SETTINGS, type Catalog, type Pairing, type QueueItem, type Sett
 import { parseRecord } from '../inbox/record';
 import { nativeBackground } from '../../modules/tearsheet-background';
 import { groupDirectory } from './group';
+import { resolveStoredPath, storePath } from './paths';
 import { makeThumb } from './thumbs';
 import { setLegacyMove, FileKV, nativeFiles, nativeUploader } from './adapters';
 
@@ -88,6 +89,8 @@ export class AppCore {
       scratchDir: new Directory(Paths.document, 'parts').uri.replace(/\/$/, ''),
       app: { version: Application.nativeApplicationVersion ?? '0', build: BUILD_TAG },
       pause: () => new Promise<void>((r) => setTimeout(r, 3000)),
+      resolvePath: resolveStoredPath,
+      storePath,
       keepPreview: async (it) => {
         // F9: before the queue deletes the original, make the preview (named after the item id)
         const path = it.localPath ?? (it.source.type === 'file' ? it.source.path : undefined);
@@ -178,7 +181,7 @@ export class AppCore {
     if (!g) return;
     const f = new File(g.uri, name);
     if (!f.exists) f.create();
-    f.write(text);
+    await f.write(text);
   }
   /** The Share Extension and the Safari extension read bg/auth.json to start the background kick (see BackgroundKick.swift). */
   private async writeAuthFile() {
@@ -292,7 +295,7 @@ export class AppCore {
         const { adds } = recordToAdds(record, entry.uri);
         const made = await this.queue.add(adds);
         added += made.length;
-        rec.move(new File(entry.uri, 'record.ingested.json'));
+        await rec.move(new File(entry.uri, 'record.ingested.json'));
       } catch (e) {
         this.lastError = `ingest ${entry.name}: ${(e as Error).message}`;
       }

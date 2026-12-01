@@ -48,7 +48,7 @@ export class FileKV extends AtomicKV {
           if (!dir.exists) dir.create({ intermediates: true });
           const f = new File(p);
           if (!f.exists) f.create();
-          f.write(text);
+          await f.write(text);
         },
         move: async (from, to) => {
           const dest = new File(to);
@@ -58,12 +58,12 @@ export class FileKV extends AtomicKV {
             /* the move below replaces or fails */
           }
           try {
-            new File(from).move(dest);
+            await new File(from).move(dest);
           } catch {
             // last way: copy the text, then remove the source
             const text = await new File(from).text();
             if (!dest.exists) dest.create();
-            dest.write(text);
+            await dest.write(text);
             try {
               new File(from).delete();
             } catch {
@@ -112,7 +112,7 @@ export const nativeFiles: QueueFiles & PartFiles = {
     }
     const dest = fileOf(to);
     if (dest.exists) dest.delete();
-    fileOf(from).move(dest);
+    await fileOf(from).move(dest);
   },
   async mkdirs(dir) {
     const d = new Directory(dir);
@@ -162,7 +162,7 @@ export const nativeFiles: QueueFiles & PartFiles = {
     const out = await manipulateAsync(path, [], { compress: 0.92, format: SaveFormat.JPEG });
     const target = fileOf(dest);
     if (target.exists) target.delete();
-    fileOf(out.uri).move(target);
+    await fileOf(out.uri).move(target);
   },
   async slice(path, offset, length, dest) {
     // A part file of the right size is the same bytes: a running background upload may still read it, so do not write it again.
@@ -179,7 +179,7 @@ export const nativeFiles: QueueFiles & PartFiles = {
       const bytes = await src.readBytes(length);
       const target = fileOf(dest);
       if (!target.exists) target.create();
-      target.write(bytes);
+      await target.write(bytes);
     } finally {
       src.close();
     }

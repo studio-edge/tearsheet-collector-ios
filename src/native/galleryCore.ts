@@ -80,7 +80,7 @@ class GalleryCore {
         copy: async (from: string, to: string) => {
           const dest = new File(to);
           if (dest.exists) dest.delete();
-          new File(from).copy(dest);
+          await new File(from).copy(dest);
         },
         mkdirs: nativeFiles.mkdirs,
         remove: nativeFiles.remove,

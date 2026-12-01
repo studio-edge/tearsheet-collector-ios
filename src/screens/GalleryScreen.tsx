@@ -9,6 +9,7 @@ import type { GalleryKind, GalleryQuery, GalleryRecord, GalleryState, SortKey, T
 import { historyLines } from '../core/describe';
 import { core } from '../native/core';
 import { gallery } from '../native/galleryCore';
+import { resolveStoredPath } from '../native/paths';
 import { PictureView, TileList, VideoView } from '../native/views';
 import { detailsFromFields, DetailsFields, fieldsFromDetails, FolderPicker, s, Stars, useVersion, type FieldsValue } from './parts';
 import { parseTags } from '../gallery/folders';
@@ -24,8 +25,8 @@ function next<T>(list: T[], cur: T): T {
 }
 
 function thumbOf(r: GalleryRecord): string | null {
-  if (r.thumbPath) return r.thumbPath;
-  if (r.kind === 'image' && r.mediaPath && !r.mediaGone) return r.mediaPath;
+  if (r.thumbPath) return resolveStoredPath(r.thumbPath);
+  if (r.kind === 'image' && r.mediaPath && !r.mediaGone) return resolveStoredPath(r.mediaPath);
   return null;
 }
 

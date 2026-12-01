@@ -97,14 +97,14 @@ xcrun simctl terminate "$UDID" "$BUNDLE" || true
 # the gallery flow three times in a row (fix round 3), with crash reports and the full log of the app process
 mkdir -p out/crash
 for n in 1 2 3; do
-  run_flow "gallery$n" .maestro/gallery.yaml || true
+  run_flow "gallery$n" .maestro/gallery.yaml || STATUS=1
   collect_state "$GROUP_DIR" "aftergallery$n"
   cp "$HOME"/Library/Logs/DiagnosticReports/*.ips out/crash/ 2>/dev/null || true
 done
 xcrun simctl spawn "$UDID" log show --last 60m --style compact --predicate 'process == "TEARSHEETCollector"' 2>/dev/null | gzip > out/crash/applog-full.txt.gz || true
 ls -la out/crash > out/crash/list.txt 2>&1 || true
-run_flow links .maestro/links.yaml || true
-run_flow import .maestro/import.yaml || true
+run_flow links .maestro/links.yaml || STATUS=1
+run_flow import .maestro/import.yaml || STATUS=1
 
 xcrun simctl io "$UDID" screenshot out/screens/simctl-end.png || true
 exit $STATUS

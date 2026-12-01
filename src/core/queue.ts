@@ -2,6 +2,7 @@
 // Rules (SPEC J12): stored on disk after every step; retry with the waits of contract 11;
 // the local copy is never deleted before `in-library`; a 4xx answer = "needs attention".
 import { ApiError, InboxClient } from './client';
+import { pathVariants } from './paths';
 import { cleanMime, extFromContentType, isHeic, stripExtension, typeFromName } from './mime';
 import { resolveLink, type Pause } from './resolver';
 import {
@@ -51,6 +52,10 @@ export interface QueueEnv {
   downloadHeaders?: Record<string, string>;
   /** F9: called before the local copy is deleted at in-library; the gallery makes its preview picture here. */
   keepPreview?(it: QueueItem): Promise<void>;
+  /** Fix round 3: moves a stored absolute path to the containers of the current run (see core/paths.ts). */
+  resolvePath?(path: string): string;
+  /** Fix round 3: the form to store for a path (no container id), see core/paths.ts toStoredPath. */
+  storePath?(path: string): string;
 }
 
 const KEY = 'queue.v1';
@@ -88,6 +93,43 @@ export class Queue {
   private lastIgAt = 0;
 
   constructor(private env: QueueEnv) {}
+
+  /** A stored path in the containers of this run. */
+  private store(p: string): string {
+    return this.env.storePath ? this.env.storePath(p) : p;
+  }
+
+  /** Items that a step works on now (G4): two runs never work on one item. */
+  private busyIds = new Set<string>();
+
+  private res(p: string): string {
+    return this.env.resolvePath ? this.env.resolvePath(p) : p;
+  }
+
+  /** The file port with every path resolved (a path of an earlier install still finds its file). */
+  private get fs(): QueueFiles {
+    const f = this.env.files;
+    const r = (p: string) => this.res(p);
+    return {
+      exists: (p) => f.exists(r(p)),
+      size: (p) => f.size(r(p)),
+      sha256: (p) => f.sha256(r(p)),
+      remove: (p) => f.remove(r(p)),
+      move: (a, b) => f.move(r(a), r(b)),
+      mkdirs: (d) => f.mkdirs(r(d)),
+      download: (u, d, h) => f.download(u, r(d), h),
+      heicToJpeg: (a, b) => f.heicToJpeg(r(a), r(b)),
+    };
+  }
+
+  /** For a diagnostic: does the file exist in each spelling of its path? */
+  private async spellings(p: string): Promise<string> {
+    const out: string[] = [];
+    for (const v of pathVariants(this.res(p))) {
+      out.push(`${v.length > 60 ? '...' + v.slice(-50) : v}=${await this.env.files.exists(v).catch(() => 'error')}`);
+    }
+    return out.join('; ');
+  }
 
   async load(): Promise<void> {
     const raw = await this.env.kv.get(KEY);
@@ -138,9 +180,12 @@ export class Queue {
     list: { source: QueueItem['source']; details: Details; itemSource: ItemSource; srcKey?: string; recordDir?: string; pending?: QueueItem['pending'] }[],
   ): Promise<QueueItem[]> {
     const made: QueueItem[] = [];
-    for (const l of list) {
+    for (const l0 of list) {
+      let l = l0;
       if (l.srcKey && this.ingested.has(l.srcKey)) continue;
       if (l.srcKey) this.ingested.add(l.srcKey);
+      if (l.source.type === 'file') l = { ...l, source: { ...l.source, path: this.store(l.source.path) } };
+      if (l.recordDir) l = { ...l, recordDir: this.store(l.recordDir) };
       const item: QueueItem = {
         id: this.env.uuid(),
         createdAt: this.env.now(),
@@ -195,7 +240,7 @@ export class Queue {
       it.upload = undefined;
       it.urlRefreshed = false;
       it.pending = undefined;
-      for (const p of [it.localPath]) if (p) await this.env.files.remove(p).catch(() => undefined);
+      for (const p of [it.localPath]) if (p) await this.fs.remove(p).catch(() => undefined);
       it.localPath = undefined;
     }
     this.note(it, 'retry', it.linkUrl ? 'again from the link' : 'again');
@@ -220,7 +265,7 @@ export class Queue {
     }
     // F1: remove only the files of THIS item. The record folder goes with the last item that uses it.
     for (const p of [it.localPath, it.source.type === 'file' ? it.source.path : undefined]) {
-      if (p) await this.env.files.remove(p).catch(() => undefined);
+      if (p) await this.fs.remove(p).catch(() => undefined);
     }
     this.items = this.items.filter((i) => i.id !== id);
     await this.releaseRecordDir(it);
@@ -232,17 +277,23 @@ export class Queue {
     const dir = it.recordDir;
     if (!dir) return;
     if (this.items.some((o) => o !== it && o.recordDir === dir && o.phase !== 'done')) return;
-    await this.env.files.remove(dir).catch(() => undefined);
+    await this.fs.remove(dir).catch(() => undefined);
   }
 
   /** One pass over everything that is due. Returns when nothing is due. */
   async run(): Promise<RunSummary> {
     const summary: RunSummary = { processed: 0, failed: 0, authRequired: false };
     for (let guard = 0; guard < 10_000; guard++) {
-      const due = this.items.find((i) => (i.status === 'queued' || i.status === 'retry') && i.nextAt <= this.env.now() && i.phase !== 'uploaded');
+      const due = this.items.find((i) => (i.status === 'queued' || i.status === 'retry') && i.nextAt <= this.env.now() && i.phase !== 'uploaded' && !this.busyIds.has(i.id));
       if (!due) break;
       if (this.authRequired) break;
-      const ok = await this.step(due);
+      this.busyIds.add(due.id);
+      let ok: boolean;
+      try {
+        ok = await this.step(due);
+      } finally {
+        this.busyIds.delete(due.id);
+      }
       summary.processed++;
       if (!ok) summary.failed++;
     }
@@ -337,7 +388,7 @@ export class Queue {
       /* no preview: the gallery shows a placeholder */
     }
     for (const p of [it.localPath, it.source.type === 'file' ? it.source.path : undefined]) {
-      if (p) await this.env.files.remove(p).catch(() => undefined);
+      if (p) await this.fs.remove(p).catch(() => undefined);
     }
     it.localPath = undefined;
     await this.releaseRecordDir(it);
@@ -454,19 +505,19 @@ export class Queue {
     }
     if (src.type === 'link') return this.resolveAndExpand(it, src.url);
     if (src.type === 'remote') {
-      await this.env.files.mkdirs(this.env.mediaDir);
+      await this.fs.mkdirs(this.env.mediaDir);
       const tmp = `${this.env.mediaDir}/${it.id}.download`;
       let res;
       this.note(it, 'download', 'start', { path: tmp });
       try {
-        res = await this.env.files.download(src.url, tmp, { ...(this.env.downloadHeaders ?? {}), ...(src.headers ?? {}) });
+        res = await this.fs.download(src.url, tmp, { ...(this.env.downloadHeaders ?? {}), ...(src.headers ?? {}) });
       } catch (e) {
         this.note(it, 'download', 'error', { path: tmp, error: String((e as Error)?.message ?? e) });
         throw new ItemError(`Download interrupted: ${String((e as Error)?.message ?? e)}`, true);
       }
-      const wrote = await this.env.files.exists(tmp).catch(() => false);
-      const wroteBytes = wrote ? await this.env.files.size(tmp).catch(() => undefined) : undefined;
-      this.note(it, 'download', `HTTP ${res.status}, ${res.contentType ?? 'no picture type'}`, { http: res.status, bytes: wroteBytes, path: tmp, exists: wrote, native: res.detail?.native });
+      const wrote = await this.fs.exists(tmp).catch(() => false);
+      const wroteBytes = wrote ? await this.fs.size(tmp).catch(() => undefined) : undefined;
+      this.note(it, 'download', `HTTP ${res.status}, ${res.contentType ?? 'no picture type'}`, { http: res.status, bytes: wroteBytes, path: tmp, exists: wrote, native: wrote ? res.detail?.native : `${res.detail?.native ?? ''} spellings: ${await this.spellings(tmp)}` });
       if (res.status >= 500 || res.status === 429) throw new ItemError(`Download failed (HTTP ${res.status}).`, true, res.status === 429 ? 600_000 : undefined);
       if ([401, 403, 404, 410].includes(res.status) && src.pageUrl && !it.urlRefreshed) {
         // F7b: the CDN address has a time limit. Read the post again and take the same slide.
@@ -481,7 +532,7 @@ export class Queue {
       if (res.status < 200 || res.status >= 300) throw new ItemError(`The address no longer gives the file (HTTP ${res.status}).`, false);
       if (res.contentType === null && isInstagramUrl(src.pageUrl ?? src.url)) {
         // F8: an error page with HTTP 200 must not be saved as a picture.
-        await this.env.files.remove(tmp).catch(() => undefined);
+        await this.fs.remove(tmp).catch(() => undefined);
         throw new ItemError('The address gave no picture or video (maybe a login page).', true, 600_000);
       }
       if (!wrote) {
@@ -490,13 +541,13 @@ export class Queue {
       }
       const ext = typeFromName(src.url).ext || extFromContentType(res.contentType) || (it.pending?.kind === 'video' ? 'mp4' : 'jpg');
       const dest = `${this.env.mediaDir}/${it.id}.${ext}`;
-      await this.env.files.move(tmp, dest);
-      this.note(it, 'move', 'to the media folder', { path: dest, exists: await this.env.files.exists(dest).catch(() => false) });
+      await this.fs.move(tmp, dest);
+      this.note(it, 'move', 'to the media folder', { path: dest, exists: await this.fs.exists(dest).catch(() => false) });
       await this.prepareFile(it, dest, it.pending?.name ?? `${it.id}.${ext}`, res.contentType ?? undefined);
       return;
     }
     // local file from the share extension
-    await this.env.files.mkdirs(this.env.mediaDir);
+    await this.fs.mkdirs(this.env.mediaDir);
     const stored = src.path.split('/').pop() || 'file';
     await this.prepareFile(it, src.path, src.originalName ?? stored, src.mime);
   }
@@ -513,21 +564,30 @@ export class Queue {
     let ext = t.ext || 'bin';
     if (isHeic(path) || origExt === 'heic' || origExt === 'heif') {
       const jpg = `${this.env.mediaDir}/${it.id}.jpg`;
-      await this.env.files.heicToJpeg(file, jpg);
+      await this.fs.heicToJpeg(file, jpg);
       file = jpg;
       ext = 'jpg';
       mime = 'image/jpeg';
       kind = 'image';
     }
-    if (!(await this.env.files.exists(file))) {
-      this.note(it, 'prepare', 'file missing', { path: file, exists: false });
+    if (!(await this.fs.exists(file))) {
+      this.note(it, 'prepare', 'file missing', { path: file, exists: false, native: await this.spellings(file) });
+      // G6: for an item that came from a link the file can be fetched again: start again from the link (twice at most)
+      if (it.linkUrl && !it.pending?.group && (it.refetches ?? 0) < 2) {
+        it.refetches = (it.refetches ?? 0) + 1;
+        it.source = { type: 'link', url: it.linkUrl };
+        it.phase = 'new';
+        it.meta = undefined;
+        it.localPath = undefined;
+        throw new ItemError('The saved file was missing. The phone fetches it again.', true);
+      }
       throw new ItemError(`The saved file is missing on the phone (${file.split('/').slice(-2).join('/')}).`, false);
     }
-    const size = await this.env.files.size(file);
+    const size = await this.fs.size(file);
     if (size <= 0) throw new ItemError('The file is empty.', false);
-    const sha256 = await this.env.files.sha256(file);
+    const sha256 = await this.fs.sha256(file);
     const base = stripExtension(displayName).replace(/[\/:*?"<>|]/g, '_').slice(0, 150) || it.id.slice(0, 8);
-    it.localPath = file;
+    it.localPath = this.store(file);
     it.meta = this.buildMeta(it, { kind, fileName: `${base}.${ext}`, mime, size, sha256 });
     it.phase = 'prepared';
   }
@@ -669,7 +729,17 @@ export class Queue {
   private async stepUpload(it: QueueItem): Promise<void> {
     const client = this.requireClient();
     if (!it.meta || !it.localPath) throw new ItemError('Internal error: no local file.', false);
-    if (!(await this.env.files.exists(it.localPath))) throw new ItemError('The local copy is missing, so the file cannot be sent.', false);
+    if (!(await this.fs.exists(it.localPath))) {
+      if (it.linkUrl && !it.pending?.group && (it.refetches ?? 0) < 2) {
+        it.refetches = (it.refetches ?? 0) + 1;
+        it.source = { type: 'link', url: it.linkUrl };
+        it.phase = 'new';
+        it.meta = undefined;
+        it.localPath = undefined;
+        throw new ItemError('The local copy was missing. The phone fetches it again.', true);
+      }
+      throw new ItemError('The local copy is missing, so the file cannot be sent.', false);
+    }
     // F11: a stored event of an earlier upload may arrive late. If the server has the bytes, do not send them again.
     try {
       const g = await client.getItem(this.sid(it));
@@ -681,9 +751,9 @@ export class Queue {
     } catch (e) {
       if (e instanceof ApiError && e.authFailed) throw e;
     }
-    await this.env.files.mkdirs(this.env.scratchDir);
+    await this.fs.mkdirs(this.env.scratchDir);
     const info = it.upload as UploadInfo | undefined;
-    await client.uploadBytes(it.meta, info ?? { mode: 'single', partSize: null, partCount: null, parts: null }, it.localPath, this.env.scratchDir);
+    await client.uploadBytes(it.meta, info ?? { mode: 'single', partSize: null, partCount: null, parts: null }, this.res(it.localPath), this.env.scratchDir);
     it.phase = 'uploaded';
     this.note(it, 'upload', 'bytes sent', { bytes: it.meta.size });
   }

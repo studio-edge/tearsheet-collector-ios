@@ -271,7 +271,7 @@ describe('fix round 1', () => {
     const it = w.q.items[0];
     expect(it.status).toBe('retry');
     expect(it.reason).toMatch(/no file is at/);
-    expect(it.history!.some((h) => h.step === 'download' && h.exists === false && h.native === '{"status":200}')).toBe(true);
+    expect(it.history!.some((h) => h.step === 'download' && h.exists === false && (h.native ?? '').startsWith('{"status":200}'))).toBe(true);
   });
 
   it('round 2: Try again starts the chain again from the link', async () => {
@@ -290,6 +290,47 @@ describe('fix round 1', () => {
     expect(w.q.items[0].source).toMatchObject({ type: 'link', url: 'http://h.test/page' });
     expect(w.q.items[0].phase).toBe('new');
     await w.q.run();
+    expect(w.q.items[0].phase).toBe('uploaded');
+  });
+
+  it('G1: a SLOW move (200 ms) is waited for before the file check', async () => {
+    const w = linkWorld();
+    w.files.downloads.set('http://h.test/pic.png', { status: 200, contentType: 'image/png', bytes: new TextEncoder().encode('PNGDATA') });
+    const base = w.files.move.bind(w.files);
+    w.files.move = async (a: string, b: string) => {
+      await new Promise((r) => setTimeout(r, 200));
+      return base(a, b);
+    };
+    await addLink(w);
+    await w.q.run();
+    expect(w.q.items[0].phase).toBe('uploaded');
+    expect(w.q.items[0].status).not.toBe('attention');
+  });
+
+  it('G6: a missing file of a link item is fetched again from the link (twice), then needs attention', async () => {
+    const w = linkWorld();
+    w.files.downloads.set('http://h.test/pic.png', { status: 200, contentType: 'image/png', bytes: new TextEncoder().encode('PNGDATA') });
+    w.files.move = async () => undefined; // the file never arrives at the target
+    await addLink(w);
+    await w.q.run();
+    expect(w.q.items[0].status).toBe('retry');
+    expect(w.q.items[0].source.type).toBe('link');
+    expect(w.q.items[0].refetches).toBe(1);
+    for (let i = 0; i < 4; i++) {
+      w.now.t += 3_600_000;
+      await w.q.run();
+    }
+    expect(w.q.items[0].status).toBe('attention');
+    expect(w.q.items[0].refetches).toBe(2);
+  });
+
+  it('G4: two runs at the same time work on an item only once', async () => {
+    const w = world();
+    shareFile(w, '/g/a.jpg');
+    await addFile(w, '/g/a.jpg');
+    await Promise.all([w.q.run(), w.q.run()]);
+    expect(w.server.calls.filter((c) => c === 'POST /v1/phone/items').length).toBe(1);
+    expect(puts(w)).toBe(1);
     expect(w.q.items[0].phase).toBe('uploaded');
   });
 });

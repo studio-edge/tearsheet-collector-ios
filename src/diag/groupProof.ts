@@ -26,7 +26,7 @@ export async function runGroupProof(): Promise<GroupProof[]> {
       const stamp = new Date().toISOString();
       const f = new File(diagDir.uri, 'app-write.txt');
       if (!f.exists) f.create();
-      f.write(stamp);
+      await f.write(stamp);
       proof.appWrote = stamp;
     } catch (e) {
       proof.appWriteError = String(e);

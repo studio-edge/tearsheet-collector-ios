@@ -183,6 +183,8 @@ final class TSBackground: NSObject, URLSessionDownloadDelegate, URLSessionDataDe
         let from = Self.fileURL(source)
         let to = Self.fileURL(dest)
         let fm = FileManager.default
+        // /var and /private/var name the same folder: compare the paths with links resolved, never remove the file that is moved
+        if from.resolvingSymlinksInPath().standardizedFileURL.path == to.resolvingSymlinksInPath().standardizedFileURL.path { return }
         try? fm.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
         if fm.fileExists(atPath: to.path) { try? fm.removeItem(at: to) }
         do {

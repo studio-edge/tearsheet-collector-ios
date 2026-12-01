@@ -2,6 +2,10 @@ appId: net.studioedge.tearsheet.collector
 ---
 # Gallery with 1,000 fake items (test tool in Settings). No server needed.
 - launchApp
+# JS ready: the Queue text is drawn by JavaScript (a tap before that can be lost)
+- extendedWaitUntil:
+    visible: ".*(Paired|Not paired).*"
+    timeout: 40000
 - tapOn: "Settings"
 - scrollUntilVisible:
     element: "Add 1000 test items to the gallery"

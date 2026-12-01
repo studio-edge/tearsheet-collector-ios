@@ -2,6 +2,10 @@ appId: net.studioedge.tearsheet.collector
 ---
 # Photos and Files import screen. The pickers need the native packages; until M3a adds them the screen says so.
 - launchApp
+# JS ready: the Queue text is drawn by JavaScript (a tap before that can be lost)
+- extendedWaitUntil:
+    visible: ".*(Paired|Not paired).*"
+    timeout: 40000
 - tapOn: "Import"
 - assertVisible: "Import"
 - assertVisible: "Pick from Photos"

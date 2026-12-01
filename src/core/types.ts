@@ -131,6 +131,8 @@ export interface QueueItem {
   /** The server dropped the item (expired or deleted): "Try again" makes a new server id. */
   gone?: boolean;
   hashFails?: number;
+  /** How often a missing file made the phone fetch it again from the link. */
+  refetches?: number;
   urlRefreshed?: boolean;
   nextAt: number;
   reason?: string;

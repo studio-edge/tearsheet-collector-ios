@@ -5,10 +5,11 @@ import { Directory, File, Paths } from 'expo-file-system';
 
 import { nativeBackground } from '../../modules/tearsheet-background';
 import { IPHONE_SAFARI_UA } from '../fetchlab/methods';
+import { pathVariants } from '../core/paths';
 import { nativeFiles } from './adapters';
 import { core } from './core';
 
-export const SELFTEST_URL = 'https://raw.githubusercontent.com/studio-edge/tearsheet-collector-ios/main/assets/selftest.png';
+export const SELFTEST_URL = 'https://raw.githubusercontent.com/studio-edge/tearsheet-collector-ios/d95567d13ccd9f26b251d2efda35b5e20cd34171/assets/selftest.png';
 export const SELFTEST_SHA256 = '3a2f42aba7704c78623a04c53bf2548d62635669660fc9e25e2a35e7086ba3ab';
 export const SELFTEST_BYTES = 4196;
 
@@ -52,11 +53,16 @@ export async function runSelfTest(url = SELFTEST_URL): Promise<SelfTestStep[]> {
     ok: v.e && v.n === SELFTEST_BYTES,
     detail: `exists=${v.e}, ${v.n} bytes (expected ${SELFTEST_BYTES})`,
   }));
+  await step('path spellings of the download', async () => {
+    const out: string[] = [];
+    for (const v of pathVariants(tmp)) out.push(`...${v.slice(-46)}=${await nativeFiles.exists(v).catch(() => 'error')}`);
+    return out;
+  }, (o) => ({ ok: true, detail: o.join('; ') }));
   if (dl) {
     await step('move', async () => {
       await nativeFiles.move(tmp, dest);
       return nativeFiles.exists(dest);
-    }, (e) => ({ ok: e, detail: `target exists=${e}` }));
+    }, (e) => ({ ok: e, detail: `target exists=${e}, path ...${dest.slice(-60)}` }));
     await step('sha-256', () => nativeFiles.sha256(dest), (h) => ({ ok: h === SELFTEST_SHA256, detail: h === SELFTEST_SHA256 ? 'equal to the expected value' : `got ${h.slice(0, 16)}...` }));
   }
   await step('clean up', async () => {
@@ -74,5 +80,5 @@ export async function runSelfTest(url = SELFTEST_URL): Promise<SelfTestStep[]> {
 }
 
 export function selfTestText(steps: SelfTestStep[]): string[] {
-  return steps.map((s) => `${s.ok ? 'OK  ' : 'FAIL'} ${s.step}: ${s.detail} (${s.ms} ms)`);
+  return steps.map((s) => `${s.ok ? 'PASS' : 'FAIL'} ${s.step}: ${s.detail} (${s.ms} ms)`);
 }

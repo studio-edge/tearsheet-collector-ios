@@ -3,13 +3,17 @@ appId: net.studioedge.tearsheet.collector
 # Diagnostics, "Run self-test": download of the small test picture from the public repository, move, check, hash,
 # a read-only call to the server (the app is paired with the mock server).
 - launchApp
+# JS ready: the Queue text is drawn by JavaScript (a tap before that can be lost)
+- extendedWaitUntil:
+    visible: ".*(Paired|Not paired).*"
+    timeout: 40000
 - tapOn: "Diagnostics"
 - tapOn: "Run self-test"
 - extendedWaitUntil:
-    visible: "OK +sha-256.*"
+    visible: "PASS +sha-256.*"
     timeout: 60000
-- assertVisible: "OK +download.*"
-- assertVisible: "OK +move.*"
-- assertVisible: "OK +server me.*"
+- assertVisible: "PASS +download.*"
+- assertVisible: "PASS +move.*"
+- assertVisible: "PASS +server me.*"
 - assertNotVisible: "FAIL.*"
 - takeScreenshot: selftest
