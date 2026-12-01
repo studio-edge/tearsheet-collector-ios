@@ -99,6 +99,8 @@ mkdir -p out/crash
 for n in 1 2 3; do
   run_flow "gallery$n" .maestro/gallery.yaml || STATUS=1
   collect_state "$GROUP_DIR" "aftergallery$n"
+  APPDATA="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data 2>/dev/null)"
+  cp "$APPDATA/Documents/crumbs.log" "out/crash/crumbs-gallery$n.log" 2>/dev/null || true
   cp "$HOME"/Library/Logs/DiagnosticReports/*.ips out/crash/ 2>/dev/null || true
 done
 xcrun simctl spawn "$UDID" log show --last 60m --style compact --predicate 'process == "TEARSHEETCollector"' 2>/dev/null | gzip > out/crash/applog-full.txt.gz || true

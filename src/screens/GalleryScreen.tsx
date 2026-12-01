@@ -1,6 +1,6 @@
 // The phone gallery: a grid of what this phone saved, with filters, search, an item view, edits and
 // delete. Plain system controls (DECISIONS item 4).
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Alert, Button, FlatList, Modal, Pressable, SafeAreaView, ScrollView, View, useWindowDimensions, PlatformColor } from 'react-native';
 import { Text, TextInput } from '../ui/Themed';
 
@@ -8,6 +8,7 @@ import { formatDuration, folderText } from '../gallery/index';
 import type { GalleryKind, GalleryQuery, GalleryRecord, GalleryState, SortKey, Tile } from '../gallery/types';
 import { historyLines } from '../core/describe';
 import { core } from '../native/core';
+import { crumb, mounted } from '../native/crumbs';
 import { gallery } from '../native/galleryCore';
 import { resolveStoredPath } from '../native/paths';
 import { PictureView, TileList, VideoView } from '../native/views';
@@ -47,6 +48,10 @@ function TileCard({ tile, width, selected, onPress, onLongPress }: { tile: Tile;
 
 /** One item or one carousel, full size, with its fields and the edit form. */
 function ItemView({ tile, onClose, version }: { tile: Tile; onClose: () => void; version: number }) {
+  useEffect(() => {
+    mounted('ItemView');
+    return () => crumb('UNMOUNT ItemView');
+  }, []);
   const { width } = useWindowDimensions();
   const slides = tile.cover.group && tile.cover.group.count > 1 ? gallery.store.index().members(tile.cover.group.key) : tile.records;
   const [at, setAt] = useState(0);
@@ -144,6 +149,10 @@ function ItemView({ tile, onClose, version }: { tile: Tile; onClose: () => void;
 type Bulk = null | 'folder' | 'tags' | 'stars';
 
 export default function GalleryScreen({ columns }: { columns: number }) {
+  useEffect(() => {
+    mounted('GalleryScreen');
+    return () => crumb('UNMOUNT GalleryScreen');
+  }, []);
   const version = useVersion(gallery.store.subscribe.bind(gallery.store));
   const { width } = useWindowDimensions();
   const [q, setQ] = useState<GalleryQuery>({ sort: 'newest' });
@@ -229,7 +238,11 @@ export default function GalleryScreen({ columns }: { columns: number }) {
             tile={item}
             width={cell}
             selected={item.records.every((r) => selected.has(r.id))}
-            onPress={() => (selectMode ? toggle(item) : setOpen(item.key))}
+            onPress={() => {
+              crumb(`tile press mode=${selectMode ? 'select' : 'open'} key=${item.key.slice(0, 12)}`);
+              if (selectMode) toggle(item);
+              else setOpen(item.key);
+            }}
             onLongPress={() => { setSelectMode(true); toggle(item); }}
           />
         )}

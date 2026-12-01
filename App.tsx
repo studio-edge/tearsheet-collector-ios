@@ -1,8 +1,11 @@
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
-import { AppState, Button, PlatformColor, SafeAreaView, StyleSheet, View } from 'react-native';
+import { AppState, Button, PlatformColor, SafeAreaView, StyleSheet, Text, View } from 'react-native';
+
+import { Component, type ReactNode } from 'react';
 
 import { core, type CoreState } from './src/native/core';
+import { crumb, installErrorCrumbs, mounted, PROCESS_ID } from './src/native/crumbs';
 import { gallery } from './src/native/galleryCore';
 import GalleryScreen from './src/screens/GalleryScreen';
 import { LinksScreen, PhotosFilesScreen } from './src/screens/ImportScreen';
@@ -14,8 +17,44 @@ import SettingsScreen from './src/screens/SettingsScreen';
 type Tab = 'Queue' | 'Gallery' | 'Import' | 'Links' | 'Settings' | 'Diagnostics';
 const TABS: Tab[] = ['Queue', 'Gallery', 'Import', 'Links', 'Settings', 'Diagnostics'];
 
+installErrorCrumbs();
+crumb('process start (module loaded)');
+
+/** Error boundary at the root: writes the error text and shows it (a plain text, not a white screen). */
+class RootBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
+  state = { error: null as string | null };
+  static getDerivedStateFromError(e: Error) {
+    return { error: String(e?.message ?? e) };
+  }
+  componentDidCatch(e: Error, info: { componentStack?: string | null }) {
+    crumb(`BOUNDARY ERROR ${String(e?.message)} ${String(info?.componentStack ?? '').slice(0, 300).replace(/\n/g, ' | ')}`);
+  }
+  render() {
+    return this.state.error ? <Text>Error: {this.state.error}</Text> : this.props.children;
+  }
+}
+
 export default function App() {
+  return (
+    <RootBoundary>
+      <AppInner />
+    </RootBoundary>
+  );
+}
+
+function AppInner() {
   const [tab, setTab] = useState<Tab>('Queue');
+  useEffect(() => {
+    mounted('App');
+    const sub = AppState.addEventListener('change', (s) => crumb(`AppState ${s}`));
+    return () => {
+      crumb(`UNMOUNT App (process ${PROCESS_ID})`);
+      sub.remove();
+    };
+  }, []);
+  useEffect(() => {
+    crumb(`tab ${tab}`);
+  }, [tab]);
   const [state, setState] = useState<CoreState>(core.state());
 
   useEffect(() => {

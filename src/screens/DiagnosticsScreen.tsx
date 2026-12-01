@@ -13,6 +13,7 @@ import type { ProfileInfo } from '../diag/profile';
 import { buildReport } from '../diag/report';
 import { nativeBackground } from '../../modules/tearsheet-background';
 import { core } from '../native/core';
+import { crumbTail } from '../native/crumbs';
 import { runSelfTest, selfTestText } from '../native/selfTest';
 import NativeSmoke from './NativeSmoke';
 
@@ -94,6 +95,7 @@ export default function DiagnosticsScreen() {
         catalog: { folders: core.catalog?.folders.length ?? 0, tags: core.catalog?.tags.length ?? 0 },
         lastError: core.lastError,
         selfTest: core.lastSelfTest,
+        breadcrumbs: crumbTail(60),
         appGroupLookup: await nativeBackground?.groupReport().then((t) => JSON.parse(t)).catch((e: unknown) => String(e)),
         queue: core.queue.items.map((i) => ({ id: i.id.slice(0, 8), phase: i.phase, status: i.status, retries: i.retries, reason: i.reason, kind: i.meta?.kind, name: i.meta?.name, size: i.meta?.size, group: i.meta?.group, source: i.source.type, linkUrl: i.linkUrl, history: i.history })),
       },
@@ -112,6 +114,7 @@ export default function DiagnosticsScreen() {
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <Text style={styles.title}>Diagnostics</Text>
         <Text selectable>Build: {BUILD_TAG}</Text>
+        <Text selectable style={{ fontSize: 10 }}>Breadcrumbs (last 12): {crumbTail(12).join(' // ')}</Text>
         <Button title="Run self-test" disabled={testing} onPress={runTest} />
         {selfTest.map((l, i) => (
           <Text key={i} selectable style={l.startsWith('FAIL') ? styles.error : undefined}>{l}</Text>
