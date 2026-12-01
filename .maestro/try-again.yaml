@@ -1,0 +1,11 @@
+appId: net.studioedge.tearsheet.collector
+---
+# Try again on an item that needs attention (the picture that failed): the whole chain starts again from the link.
+- launchApp
+- tapOn: "Queue"
+- extendedWaitUntil:
+    visible: "Try again"
+    timeout: 30000
+- takeScreenshot: before-try-again
+- tapOn: "Try again"
+- takeScreenshot: after-try-again

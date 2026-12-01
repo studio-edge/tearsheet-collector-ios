@@ -7,6 +7,11 @@ on:
   push:
     branches: ['**']
   workflow_dispatch:
+    inputs:
+      ig_urls:
+        description: 'Real Instagram test: up to 2 public post addresses, separated by a space (empty = none)'
+        required: false
+        default: ''
 
 concurrency:
   group: ios-${{ github.ref }}
@@ -103,6 +108,8 @@ jobs:
           sleep 4
           cat out/mock-server.log
       - name: Simulator screen test
+        env:
+          IG_URLS: ${{ github.event.inputs.ig_urls }}
         run: bash scripts/ci-sim-test.sh
       - name: Share sheet in the simulator, one try with XCUITest and Photos (only with [uitest] in the commit message)
         if: always() && contains(github.event.head_commit.message, '[uitest]')
@@ -122,5 +129,6 @@ jobs:
             out/*.json
             out/*.ips
             out/state-*
+            out/dl
             out/uitest
           if-no-files-found: warn

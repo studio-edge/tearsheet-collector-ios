@@ -64,13 +64,15 @@ export class AppCore {
   private installId = '';
   /** True after the stored queue is read (the gallery must not sync an empty list before; F2). */
   loaded = false;
+  /** The lines of the last "Run self-test" (part of the Share report). */
+  lastSelfTest: string[] = [];
   init = once(() => this.doInit());
 
   constructor() {
     const env: QueueEnv = {
       kv: this.kv,
       files: nativeFiles,
-      fetch: (url, init) => fetch(url, init) as unknown as ReturnType<QueueEnv['fetch']>,
+      fetch: (url, init) => fetch(this.rewrite(url), init) as unknown as ReturnType<QueueEnv['fetch']>,
       client: () => this.client(),
       now: () => Date.now(),
       uuid: uuid4,
@@ -87,6 +89,12 @@ export class AppCore {
       downloadHeaders: { 'User-Agent': IPHONE_SAFARI_UA },
     };
     this.queue = new Queue(env);
+  }
+
+  /** Test only (settings.testHost): page requests to Instagram go to the mock server. Empty setting = no change. */
+  private rewrite(url: string): string {
+    const host = this.settings.testHost;
+    return host && url.startsWith('https://www.instagram.com/') ? host.replace(/\/+$/, '') + url.slice('https://www.instagram.com'.length) : url;
   }
 
   subscribe(fn: () => void): () => void {

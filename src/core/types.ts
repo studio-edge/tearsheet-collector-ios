@@ -154,6 +154,8 @@ export interface Settings {
   /** Instagram links always use Auto Save (GUESS). */
   autoForInstagram: boolean;
   otaUrl: string;
+  /** Test only: when set, requests to https://www.instagram.com/ go to this address (the mock server of the simulator tests). */
+  testHost: string;
   otaEnabled: boolean;
   /** Gallery grid: pictures per row (M3b). */
   gridColumns: number;
@@ -168,6 +170,7 @@ export const DEFAULT_SETTINGS: Settings = {
   saveMode: 'details',
   autoForInstagram: true,
   otaUrl: '',
+  testHost: '',
   otaEnabled: false,
   gridColumns: 3,
   importMode: 'details',

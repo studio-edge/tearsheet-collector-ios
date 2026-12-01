@@ -1,7 +1,7 @@
 // Writes a share record like the one the Swift extension writes (inbox/<id>/record.json + a file) into an App Group folder.
 // The simulator test uses it to run ingest and upload without the share sheet.
 //   node scripts/seed-sim-record.mjs <group folder> [id]
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const group = process.argv[2];
@@ -15,6 +15,21 @@ if (!group) {
 }
 // a valid 1x1 PNG
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+// SEED_TESTHOST=http://127.0.0.1:47999 : the app sends Instagram page requests to the mock server (state/settings.json).
+if (process.env.SEED_TESTHOST !== undefined) {
+  const sd = join(group, 'state');
+  mkdirSync(sd, { recursive: true });
+  const f = join(sd, 'settings.json');
+  let cur = {};
+  if (existsSync(f)) {
+    try {
+      cur = JSON.parse(readFileSync(f, 'utf8'));
+    } catch {
+      cur = {};
+    }
+  }
+  writeFileSync(f, JSON.stringify({ ...cur, testHost: process.env.SEED_TESTHOST }));
+}
 const link = process.env.SEED_LINK;
 const dir = join(group, 'inbox', id);
 if (link) {

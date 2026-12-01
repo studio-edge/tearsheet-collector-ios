@@ -71,17 +71,11 @@ else
   STATUS=1
 fi
 
-# Link path with no Instagram (fix round 2): seed a link record, the app resolves the mock page, downloads the picture and
-# uploads it through the native module; the mock then makes the PC import everything; the state file must say "done".
-xcrun simctl terminate "$UDID" "$BUNDLE" || true
-SEED_LINK="http://127.0.0.1:47999/page" node scripts/seed-sim-record.mjs "$GROUP_DIR" 20261201-120003-LINKPATH | tee -a out/seed.log
-run_flow link-path .maestro/link-path.yaml || STATUS=1
-sleep 25
-curl -s -X POST http://127.0.0.1:47999/__import-all | tee -a out/link-path.txt
-sleep 45
-collect_state "$GROUP_DIR" afterlink
-node scripts/check-link-path.mjs "$GROUP_DIR/state" > out/link-path-result.txt 2>&1 || STATUS=1
-cat out/link-path-result.txt
+# The picture download path (picture, carousel of 5, video with 302, 61 MB file with a restart, a failing picture and
+# "Try again", an app end in the middle of a download, network off and on, real Instagram when IG_URLS is set)
+export PATH="$PATH:$HOME/.maestro/bin"
+bash scripts/ci-download-tests.sh "$UDID" "$GROUP_DIR" "$BUNDLE" || STATUS=1
+collect_state "$GROUP_DIR" afterdownload
 
 # Dark appearance: a screen picture check of the plain text (scripts/dark-check.py)
 xcrun simctl terminate "$UDID" "$BUNDLE" || true

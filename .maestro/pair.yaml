@@ -1,6 +1,7 @@
 appId: net.studioedge.tearsheet.collector
 ---
 - launchApp
+- takeScreenshot: pair-after-launch
 - tapOn: "Settings"
 - scrollUntilVisible:
     element: "Pair with the pasted text"
