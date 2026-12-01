@@ -17,19 +17,14 @@ appId: net.studioedge.tearsheet.collector
 - scroll
 - scroll
 - takeScreenshot: gallery-scrolled
-# search
+# search: one tile is left, at the top of the list, fully visible
 - tapOn: "Search name, note, tags, address"
 - inputText: "Test item 77"
 - assertVisible: "tile Test item 77"
 - takeScreenshot: gallery-search
-- eraseText: 20
-# filters: kind, state, stars cycle by tapping
-- tapOn: "All kinds"
-- assertVisible: "Pictures"
-- takeScreenshot: gallery-kind-filter
-# item view and edit (the list is windowed and scrolled: go back to the top first)
 - hideKeyboard
-- tapOn: "tile Test item.*"
+# item view and edit
+- tapOn: "tile Test item 77"
 - takeScreenshot: gallery-item-top
 - scrollUntilVisible:
     element: "Delete from phone"
@@ -46,9 +41,13 @@ appId: net.studioedge.tearsheet.collector
 - tapOn: "Close"
 # select many
 - tapOn: "Select"
-- tapOn: "tile Test item.*"
+- tapOn: "tile Test item 77"
 - assertVisible: "1 selected"
 - takeScreenshot: gallery-select
 - tapOn: "Add tags"
 - assertVisible: "Add tags to 1 item(s)"
 - tapOn: "Cancel"
+# filters: kind cycles by tapping
+- tapOn: "All kinds"
+- assertVisible: "Pictures"
+- takeScreenshot: gallery-kind-filter
