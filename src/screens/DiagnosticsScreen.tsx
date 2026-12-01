@@ -109,7 +109,7 @@ export default function DiagnosticsScreen() {
 
   return (
     <View style={styles.root}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <Text style={styles.title}>Diagnostics</Text>
         <Text selectable>Build: {BUILD_TAG}</Text>
         <Button title="Run self-test" disabled={testing} onPress={runTest} />

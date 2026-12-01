@@ -23,9 +23,20 @@ appId: net.studioedge.tearsheet.collector
 - assertVisible: "tile Test item 77"
 - takeScreenshot: gallery-search
 - hideKeyboard
+# select first: proves that a tap reaches a tile (the long press and the select mode use the same Pressable)
+- tapOn: "Select"
+- tapOn: "tile Test item 77"
+- assertVisible: "1 selected"
+- takeScreenshot: gallery-select
+- tapOn: "Add tags"
+- assertVisible: "Add tags to 1 item(s)"
+- tapOn: "Cancel"
+- tapOn: "Done selecting"
 # item view and edit
 - tapOn: "tile Test item 77"
+- waitForAnimationToEnd
 - takeScreenshot: gallery-item-top
+- assertVisible: "Close"
 - scrollUntilVisible:
     element: "Delete from phone"
 - takeScreenshot: gallery-item-bottom
@@ -39,14 +50,6 @@ appId: net.studioedge.tearsheet.collector
     element: "Close"
     direction: UP
 - tapOn: "Close"
-# select many
-- tapOn: "Select"
-- tapOn: "tile Test item 77"
-- assertVisible: "1 selected"
-- takeScreenshot: gallery-select
-- tapOn: "Add tags"
-- assertVisible: "Add tags to 1 item(s)"
-- tapOn: "Cancel"
 # filters: kind cycles by tapping
 - tapOn: "All kinds"
 - assertVisible: "Pictures"

@@ -18,7 +18,7 @@ export default function QueueScreen({
   const s = state.summary;
   const items = [...state.items].sort((a, b) => b.createdAt - a.createdAt);
   return (
-    <ScrollView contentContainerStyle={styles.content}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
       <Text style={styles.title}>Queue</Text>
       {!state.paired ? <Text style={styles.error}>Not paired. Open Settings and pair with your computer.</Text> : <Text>Paired: {state.paired.personName}</Text>}
       {state.authRequired ? <Text style={styles.error}>The phone token is not valid. Pair again in Settings. The queue is kept.</Text> : null}
