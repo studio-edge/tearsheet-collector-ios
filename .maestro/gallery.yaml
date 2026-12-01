@@ -30,12 +30,19 @@ appId: net.studioedge.tearsheet.collector
 # item view and edit (the list is windowed and scrolled: go back to the top first)
 - hideKeyboard
 - tapOn: "tile Test item.*"
-- assertVisible: "Delete from phone"
+- takeScreenshot: gallery-item-top
+- scrollUntilVisible:
+    element: "Delete from phone"
+- takeScreenshot: gallery-item-bottom
 - assertVisible: "Edits made now stay on this phone only."
 - tapOn: "Edit"
-- assertVisible: "Save changes"
+- scrollUntilVisible:
+    element: "Save changes"
 - takeScreenshot: gallery-item-edit
 - tapOn: "Cancel edit"
+- scrollUntilVisible:
+    element: "Close"
+    direction: UP
 - tapOn: "Close"
 # select many
 - tapOn: "Select"
