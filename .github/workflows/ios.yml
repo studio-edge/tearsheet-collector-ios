@@ -20,6 +20,10 @@ on:
         description: 'macOS runner label (default macos-26)'
         required: false
         default: 'macos-26'
+      only_uitest:
+        description: 'Short run (about 15 minutes): install, pair, then only the Share sheet UI test (true or false)'
+        required: false
+        default: ''
       uitest:
         description: 'Run the Share sheet UI test (true or false)'
         required: false
@@ -58,7 +62,7 @@ jobs:
           grep -c TearsheetBackgroundModule autolink.json || true
       - name: Swift syntax check (swiftc -parse, no compile; imports are not resolved)
         run: |
-          docker run --rm -v "$PWD:/src" swift:6.0 sh -c 'cd /src && swiftc -parse targets/share/*.swift && swiftc -parse targets/safari/*.swift && swiftc -parse modules/tearsheet-background/ios/*.swift && echo swift-parse-ok'
+          docker run --rm -v "$PWD:/src" swift:6.0 sh -c 'cd /src && swiftc -parse targets/share/*.swift && swiftc -parse targets/safari/*.swift && swiftc -parse modules/tearsheet-background/ios/*.swift && swiftc -parse uitests/*.swift && echo swift-parse-ok'
 
   # macOS minutes are scarce. Start only by hand (workflow_dispatch) or with [mac] in the commit message.
   ios:
@@ -123,9 +127,10 @@ jobs:
         env:
           IG_URLS: ${{ github.event.inputs.ig_urls }}
           QUICK: ${{ github.event.inputs.quick }}
+          UITEST_ONLY: ${{ github.event.inputs.only_uitest }}
         run: bash scripts/ci-sim-test.sh
       - name: Share sheet in the simulator, one try with XCUITest and Photos (only with [uitest] in the commit message)
-        if: always() && (contains(github.event.head_commit.message, '[uitest]') || github.event.inputs.uitest == 'true')
+        if: always() && (contains(github.event.head_commit.message, '[uitest]') || github.event.inputs.uitest == 'true' || github.event.inputs.only_uitest == 'true')
         continue-on-error: true
         run: bash scripts/ci-share-uitest.sh
       - name: Upload simulator app, screens and logs

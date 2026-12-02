@@ -25,6 +25,7 @@ if ! command -v maestro >/dev/null 2>&1; then
   export PATH="$PATH:$HOME/.maestro/bin"
 fi
 maestro --version || true
+xcrun simctl list runtimes | tee out/sim-runtimes.txt
 STATUS=0
 run_flow() { # name file
   local name="$1" file="$2" rc=0
@@ -37,6 +38,13 @@ run_flow() { # name file
 }
 : > out/maestro-status.txt
 
+# Short mode (workflow input only_uitest): pair the app with the mock server and stop; the Share UI test follows.
+if [ "${UITEST_ONLY:-}" = "true" ]; then
+  run_flow pair .maestro/pair.yaml || STATUS=1
+  xcrun simctl terminate "$UDID" "$BUNDLE" || true
+  echo "short mode: only pair, then the Share UI test"
+  exit 0
+fi
 run_flow diagnostics .maestro/diagnostics.yaml || STATUS=1
 run_flow pair-invalid .maestro/pair-invalid.yaml || STATUS=1
 
