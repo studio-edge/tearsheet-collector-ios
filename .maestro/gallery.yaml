@@ -29,9 +29,14 @@ appId: net.studioedge.tearsheet.collector
 - hideKeyboard
 # select first: proves that a tap reaches a tile (the long press and the select mode use the same Pressable)
 - tapOn: "Select"
-# the tile is tapped by its place (16%,43% = first tile of a search result): the frame that the test driver reports for a list cell is not reliable (round 4: the tap went to the Queue tab button)
-- tapOn:
-    point: "16%,43%"
+# the list keeps its scroll place after the search: swipe it back to the top, then tap the tile by its text (round 4: the tile was above the screen and the tap went to the Queue tab button)
+- swipe:
+    direction: DOWN
+- swipe:
+    direction: DOWN
+- swipe:
+    direction: DOWN
+- tapOn: "tile Test item 77"
 - assertVisible: "1 selected"
 - takeScreenshot: gallery-select
 - tapOn: "Add tags"
@@ -39,9 +44,14 @@ appId: net.studioedge.tearsheet.collector
 - tapOn: "Cancel"
 - tapOn: "Done selecting"
 # item view and edit
-# the tile is tapped by its place (16%,43% = first tile of a search result): the frame that the test driver reports for a list cell is not reliable (round 4: the tap went to the Queue tab button)
-- tapOn:
-    point: "16%,43%"
+# the list keeps its scroll place after the search: swipe it back to the top, then tap the tile by its text (round 4: the tile was above the screen and the tap went to the Queue tab button)
+- swipe:
+    direction: DOWN
+- swipe:
+    direction: DOWN
+- swipe:
+    direction: DOWN
+- tapOn: "tile Test item 77"
 - waitForAnimationToEnd
 - takeScreenshot: gallery-item-top
 - assertVisible: "Close"
