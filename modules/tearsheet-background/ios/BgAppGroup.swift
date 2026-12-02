@@ -144,8 +144,7 @@ enum BgAppGroup {
     static func appendKickLog(_ text: String) {
         guard let g = TSBackground.shared.group else { return }
         let url = g.url.appendingPathComponent("bg/kick.log")
-        let line = ISO8601DateFormatter().string(from: Date()) + " " + text + "
-"
+        let line = ISO8601DateFormatter().string(from: Date()) + " " + text + "\n"
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         if let h = try? FileHandle(forWritingTo: url) {
             h.seekToEndOfFile()
@@ -159,9 +158,7 @@ enum BgAppGroup {
     static func kickLogTail() -> String {
         guard let g = TSBackground.shared.group,
               let text = try? String(contentsOf: g.url.appendingPathComponent("bg/kick.log"), encoding: .utf8) else { return "" }
-        return text.split(separator: "
-").suffix(40).joined(separator: "
-")
+        return text.split(separator: "\n").suffix(40).joined(separator: "\n")
     }
 
     static func report() -> [String: Any] {

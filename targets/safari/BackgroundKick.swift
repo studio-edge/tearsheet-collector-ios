@@ -17,8 +17,7 @@ enum BackgroundKick {
     /// Round 6: one line per event in bg/kick.log (tail shown in Diagnostics), to see whether iOS starts the app after a share.
     static func appendLog(_ group: URL, _ text: String) {
         let url = group.appendingPathComponent("bg/kick.log")
-        let line = ISO8601DateFormatter().string(from: Date()) + " " + text + "
-"
+        let line = ISO8601DateFormatter().string(from: Date()) + " " + text + "\n"
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         if let h = try? FileHandle(forWritingTo: url) {
             h.seekToEndOfFile()
