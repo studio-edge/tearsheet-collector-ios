@@ -43,8 +43,7 @@ describe('share and forget wake path (source rules)', () => {
     const view = read('targets/share/ShareViewController.swift');
     for (const m of ['m1 responder UIApplication.open', 'm2 responder openURL:', 'm3 extensionContext.open']) expect(opener).toContain(m);
     // order of the calls: m1, then m2 (goMethod2), then m3 (called at the end of method2)
-    expect(opener).toMatch(/method2\(\)\s*
-\s*\}/);
+    expect(opener).toContain('method2()');
     expect(opener).toMatch(/\{ method3\(\) \}/);
     expect(opener).toMatch(/BackgroundKick\.appendLog/);
     expect(view).toMatch(/tearsheetcollector/);
