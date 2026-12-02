@@ -333,4 +333,79 @@ describe('fix round 1', () => {
     expect(puts(w)).toBe(1);
     expect(w.q.items[0].phase).toBe('uploaded');
   });
+
+  // ---- Round 6 (B): a video post that gives no video address must not become a picture ----
+  const gatedReel = () => {
+    // Invented page: the video fixture without its video address (a "gated" reel).
+    const fs = require('fs');
+    const path = require('path');
+    const page = fs.readFileSync(path.join(__dirname, 'fixtures', 'embed-video.html'), 'utf8').replace(/video_url\\":\\"[^"]*?\\"/g, 'video_url_removed\\":\\"x\\"');
+    return page;
+  };
+  function reelWorld(pages: Record<string, string>) {
+    const w = world();
+    w.env.fetch = async (url: string) => {
+      const body = pages[url];
+      return {
+        status: body === undefined ? 404 : 200,
+        headers: { get: (h: string) => (h.toLowerCase() === 'content-type' ? 'text/html' : null) },
+        text: async () => body ?? '',
+        url,
+      };
+    };
+    return w;
+  }
+  const addReel = (w: World, url: string) => w.q.add([{ source: { type: 'link', url }, details: {}, itemSource: 'share' }]);
+
+  it('round 6: a reel without a video address needs attention and is NOT saved as a picture', async () => {
+    const w = reelWorld({ 'https://www.instagram.com/p/RL9/embed/captioned/': gatedReel(), 'https://www.instagram.com/p/RL9/': '<html></html>' });
+    await addReel(w, 'https://www.instagram.com/reel/RL9/?igsh=abc');
+    await w.q.run();
+    const it = w.q.items[0];
+    expect(it.status).toBe('attention');
+    expect(it.reason).toMatch(/does not give this video/);
+    expect(puts(w)).toBe(0);
+    expect(w.server.calls.filter((c) => c === 'POST /v1/phone/items').length).toBe(0);
+  });
+
+  it('round 6: the same reel with a video address still gives the video', async () => {
+    const fs = require('fs');
+    const path = require('path');
+    const good = fs.readFileSync(path.join(__dirname, 'fixtures', 'embed-video.html'), 'utf8');
+    const w = reelWorld({ 'https://www.instagram.com/p/RL9/embed/captioned/': good });
+    await addReel(w, 'https://www.instagram.com/reel/RL9/');
+    await w.q.run();
+    expect(w.q.items[0].pending?.kind).toBe('video');
+  });
+
+  it('round 6: /share/reel/<id> follows its redirect to the real short code', async () => {
+    const good = require('fs').readFileSync(require('path').join(__dirname, 'fixtures', 'embed-video.html'), 'utf8');
+    const w = world();
+    const seen: string[] = [];
+    w.env.fetch = async (url: string) => {
+      seen.push(url);
+      const isShare = url.includes('/share/');
+      return {
+        status: 200,
+        headers: { get: (h: string) => (h.toLowerCase() === 'content-type' ? 'text/html' : null) },
+        text: async () => (url.endsWith('/embed/captioned/') ? good : ''),
+        url: isShare ? 'https://www.instagram.com/reel/REAL1/?igsh=q' : url,
+      };
+    };
+    await addReel(w, 'https://www.instagram.com/share/reel/SHAREID9/');
+    await w.q.run();
+    expect(seen).toContain('https://www.instagram.com/p/REAL1/embed/captioned/');
+    expect(seen.some((u) => u.includes('/p/SHAREID9/'))).toBe(false);
+    expect(w.q.items[0].pending?.kind).toBe('video');
+  });
+
+  it('round 6: a picture post (/p/) whose cover is all there is still works', async () => {
+    const w = reelWorld({
+      'https://www.instagram.com/p/PIC1/embed/captioned/': '<html><head><meta property="og:image" content="http://h.test/pic.png"></head></html>',
+    });
+    w.files.downloads.set('http://h.test/pic.png', { status: 200, contentType: 'image/png', bytes: new TextEncoder().encode('PNGDATA') });
+    await addReel(w, 'https://www.instagram.com/p/PIC1/');
+    await w.q.run();
+    expect(w.q.items[0].status).not.toBe('attention');
+  });
 });

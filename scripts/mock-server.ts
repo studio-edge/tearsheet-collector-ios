@@ -43,6 +43,7 @@ const PAGES: Record<string, string> = {
   SINGLE1: single('single1'),
   CAR5: embed(sidecar(['c1', 'c2', 'c3', 'c4', 'c5'])),
   VID302: embed({ __typename: 'GraphVideo', shortcode: 'VID302', display_url: `${base}/pic/cover.png`, video_url: `${base}/vid/redirect`, owner: { username: 'example_reels' } }),
+  GATED1: embed({ __typename: 'GraphVideo', shortcode: 'GATED1', display_url: `${base}/pic/cover.png`, owner: { username: 'example_reels' } }),
   FLAKY1: single('flaky'),
   SLOW1: single('slow'),
   NET1: single('net1'),

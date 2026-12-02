@@ -140,6 +140,30 @@ enum BgAppGroup {
     }
 
     /// One readable record: what was tried, what each try gave, and the raw profile values (own and host).
+    /// Round 6: events written by the Share Extension (kick) and by the app launch (relaunch by iOS).
+    static func appendKickLog(_ text: String) {
+        guard let g = TSBackground.shared.group else { return }
+        let url = g.url.appendingPathComponent("bg/kick.log")
+        let line = ISO8601DateFormatter().string(from: Date()) + " " + text + "
+"
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let h = try? FileHandle(forWritingTo: url) {
+            h.seekToEndOfFile()
+            h.write(Data(line.utf8))
+            try? h.close()
+        } else {
+            try? Data(line.utf8).write(to: url)
+        }
+    }
+
+    static func kickLogTail() -> String {
+        guard let g = TSBackground.shared.group,
+              let text = try? String(contentsOf: g.url.appendingPathComponent("bg/kick.log"), encoding: .utf8) else { return "" }
+        return text.split(separator: "
+").suffix(40).joined(separator: "
+")
+    }
+
     static func report() -> [String: Any] {
         var tried: [[String: Any]] = []
         for c in candidatesWithSource() {
@@ -153,6 +177,7 @@ enum BgAppGroup {
             "teamIDs": teamIDs(),
             "installToolHints": installHints(),
             "marker": markerText(),
+            "kickLog": kickLogTail(),
             "ownProfile": profileRaw(Bundle.main),
             "hostProfile": profileRaw(hostBundle()),
         ]

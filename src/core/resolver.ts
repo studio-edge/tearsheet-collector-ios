@@ -19,6 +19,8 @@ export interface Resolved {
   slides: ResolvedSlide[];
   methodId?: string;
   note?: string;
+  /** A video post whose video address no method gave. The cover picture is NOT a result. */
+  videoWithheld?: boolean;
   /** Requests made, for the report. */
   tried: { methodId: string; status: number | null; slides: number; error?: string }[];
 }
@@ -38,8 +40,23 @@ function toSlides(list: Slide[] | undefined, pictures: string[], videos: string[
 }
 
 /** Instagram: the 3 methods of the study, in order, until one gives media. */
-export async function resolveInstagram(sharedUrl: string, fetchFn: FetchFn, pause: Pause): Promise<Resolved> {
-  const parsed = parseInstagramPath(sharedUrl);
+export async function resolveInstagram(sharedUrlIn: string, fetchFn: FetchFn, pause: Pause): Promise<Resolved> {
+  let sharedUrl = sharedUrlIn;
+  // Round 6: the iPhone app gives /share/reel/<id> or /share/p/<id>. The id is not the short code.
+  // One request follows the redirect to the real /reel/<code>/ address.
+  if (/instagram\.com\/share\//i.test(sharedUrlIn)) {
+    try {
+      const res = await fetchFn(sharedUrlIn, { headers: { 'User-Agent': IPHONE_SAFARI_UA, 'Accept-Language': 'en-US,en;q=0.9', Accept: 'text/html,application/xhtml+xml' } });
+      const finalUrl = String((res as { url?: string }).url ?? '');
+      if (finalUrl && !/instagram\.com\/share\//i.test(finalUrl) && parseInstagramPath(finalUrl)) sharedUrl = finalUrl;
+      await pause();
+    } catch {
+      /* fall through: the share address then fails to parse like before */
+    }
+  }
+  const parsed = /instagram\.com\/share\//i.test(sharedUrl) ? null : parseInstagramPath(sharedUrl);
+  const linkIsVideo = !!parsed && parsed.kind !== 'p';
+  let coverFallback = false;
   const result: Resolved = {
     ok: false,
     pageUrl: parsed ? `https://www.instagram.com/${parsed.kind === 'reels' ? 'reel' : parsed.kind}/${parsed.code}/` : sharedUrl,
@@ -72,18 +89,27 @@ export async function resolveInstagram(sharedUrl: string, fetchFn: FetchFn, paus
       let slides: ResolvedSlide[] = [];
       let author: string | undefined;
       let caption: string | undefined;
+      let lastKindVideo = false;
       if (res.status >= 200 && res.status < 300) {
         if (method.id === 'media-size-l') {
           if (binary) slides = [{ url: req.url, kind: 'image', coverOnly: true }];
         } else if (method.extract) {
           const ex = method.extract(body, { contentType });
           slides = toSlides(ex.slides, ex.pictures, ex.videos, ex.kind);
+          lastKindVideo = (ex.kind ?? '').toLowerCase().includes('video');
           if (ex.note && ex.note.includes('cover') && slides.length === 1) slides[0].coverOnly = true;
           author = ex.author;
           caption = ex.caption;
         }
       }
       result.tried.push({ methodId: method.id, status: res.status, slides: slides.length });
+      // Round 6: a video post that gives only its cover is NOT a result. Try the next method for the video.
+      if (slides.length > 0 && slides.every((x) => x.coverOnly) && (linkIsVideo || lastKindVideo)) {
+        coverFallback = true;
+        result.author = author ?? result.author;
+        result.caption = caption ?? result.caption;
+        continue;
+      }
       if (slides.length > 0) {
         result.ok = true;
         result.slides = slides;
@@ -95,6 +121,11 @@ export async function resolveInstagram(sharedUrl: string, fetchFn: FetchFn, paus
     } catch (e) {
       result.tried.push({ methodId: method.id, status: null, slides: 0, error: String(e) });
     }
+  }
+  if (coverFallback) {
+    result.videoWithheld = true;
+    result.note = 'Instagram does not give this video without a sign-in';
+    return result;
   }
   result.note = 'no media found by any method';
   return result;

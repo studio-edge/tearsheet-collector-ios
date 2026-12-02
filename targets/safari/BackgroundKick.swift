@@ -14,6 +14,21 @@ enum BackgroundKick {
         func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
     }
 
+    /// Round 6: one line per event in bg/kick.log (tail shown in Diagnostics), to see whether iOS starts the app after a share.
+    static func appendLog(_ group: URL, _ text: String) {
+        let url = group.appendingPathComponent("bg/kick.log")
+        let line = ISO8601DateFormatter().string(from: Date()) + " " + text + "
+"
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let h = try? FileHandle(forWritingTo: url) {
+            h.seekToEndOfFile()
+            h.write(Data(line.utf8))
+            try? h.close()
+        } else {
+            try? Data(line.utf8).write(to: url)
+        }
+    }
+
     /// Returns a short word for the diagnostics: "started", "no-auth", "no-group".
     @discardableResult
     static func fire() -> String {
@@ -37,6 +52,7 @@ enum BackgroundKick {
         let task = session.downloadTask(with: request)
         task.taskDescription = "kick:" + UUID().uuidString
         task.resume()
+        appendLog(group.url, "kick started by \(Bundle.main.bundleIdentifier ?? "?")")
         return "started"
     }
 }

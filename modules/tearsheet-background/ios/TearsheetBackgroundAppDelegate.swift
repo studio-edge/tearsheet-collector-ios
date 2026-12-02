@@ -11,6 +11,7 @@ public final class TearsheetBackgroundAppDelegate: ExpoAppDelegateSubscriber {
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         _ = TSBackground.shared.session(TSBackground.mainIdentifier)
+        BgAppGroup.appendKickLog("app launch, state \(application.applicationState.rawValue) (0 active, 1 inactive, 2 background)")
         return true
     }
 
@@ -19,6 +20,7 @@ public final class TearsheetBackgroundAppDelegate: ExpoAppDelegateSubscriber {
         handleEventsForBackgroundURLSession identifier: String,
         completionHandler: @escaping () -> Void
     ) {
+        BgAppGroup.appendKickLog("iOS relaunch for session \(identifier)")
         TSBackground.shared.attach(identifier: identifier, completion: completionHandler)
     }
 }

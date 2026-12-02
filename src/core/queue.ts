@@ -640,6 +640,10 @@ export class Queue {
     const r = await resolveLink(url, this.env.fetch, this.env.pause);
     if (isInstagramUrl(url)) this.lastIgAt = this.env.now();
     this.note(it, 'resolve', r.ok ? `${r.slides.length} slide(s)` : `no media (${r.note ?? 'none'})`, { native: JSON.stringify(r.tried).slice(0, 400) });
+    if (r.videoWithheld) {
+      // Round 6: a video post must give the video. The cover picture is never saved as if it were the post.
+      throw new ItemError('Instagram does not give this video without a sign-in. Open the post in the browser, or try again later.', false);
+    }
     if (!r.ok && r.tried.some((t) => t.status === 429)) {
       throw new ItemError('Instagram asks to wait (429). The phone tries again later.', true, 600_000);
     }

@@ -45,8 +45,11 @@ stop_app
 seed_link 20261201-130001-SINGLE1 "https://www.instagram.com/p/SINGLE1/"
 seed_link 20261201-130002-CAR5 "https://www.instagram.com/p/CAR5/"
 seed_link 20261201-130003-VID302 "https://www.instagram.com/p/VID302/"
+seed_link 20261201-130008-GATED1 "https://www.instagram.com/reel/GATED1/?igsh=example"
 start_app
 check picture-carousel-video-sent --expect SINGLE1:1:uploaded --expect CAR5:5:uploaded --expect VID302:1:uploaded --wait 180
+check gated-reel-needs-attention --expect GATED1:1:attention --wait 60
+stat_check gated-reel-not-saved-as-picture "s => !s.items.some(i => (i.name || '').includes('GATED1'))"
 stat_check carousel-5-on-server "s => { const c = s.items.filter(i => i.group === 'ig:CAR5'); return c.length === 5 && [1,2,3,4,5].every(n => c.some(i => i.index === n && i.count === 5)); }"
 stat_check video-302-followed "s => s.items.some(i => i.kind === 'video' && i.size > 100000) && s.counters['vid:redirect'] >= 1 && s.counters['vid:clip'] >= 1"
 stat_check single-sent-once "s => s.items.filter(i => (i.name || '').includes('SINGLE1')).length === 1"
