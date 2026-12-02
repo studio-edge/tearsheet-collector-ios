@@ -23,5 +23,7 @@ tail -30 out/uitest/xcodebuild.log | tee -a out/uitest/log.txt
 cp -R /tmp/uitest-out/. out/uitest/ 2>/dev/null || true
 GROUP="$(xcrun simctl get_app_container "$UDID" net.studioedge.tearsheet.collector groups 2>/dev/null | head -1 | awk '{print $NF}')"
 echo "group=$GROUP" | tee -a out/uitest/log.txt
+cp "$GROUP/bg/kick.log" out/uitest/kick.log 2>/dev/null || true
+cp "$GROUP/../../../Data/Application/"*/Documents/crumbs.log out/uitest/ 2>/dev/null || true
 find "$GROUP/inbox" -name record.json 2>/dev/null | tee out/uitest/records.txt
 exit 0

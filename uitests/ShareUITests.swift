@@ -44,11 +44,9 @@ final class ShareUITests: XCTestCase {
         var lines: [String] = ["ios \(UIDevice.current.systemVersion)", "t0 = tap on Save in the extension"]
         func since() -> String { String(format: "%.2f s", Date().timeIntervalSince(t0)) }
 
+        // The state value of an XCUIApplication is cached; wait(for:) refreshes it (run 46883210539: polling .state never saw the app in front)
         var front: Double?
-        while Date().timeIntervalSince(t0) < 12 {
-            if collector.state == .runningForeground { front = Date().timeIntervalSince(t0); break }
-            usleep(100_000)
-        }
+        if collector.wait(for: .runningForeground, timeout: 12) { front = Date().timeIntervalSince(t0) }
         lines.append("collector in front: " + (front.map { String(format: "%.2f s", $0) } ?? "NO within 12 s"))
         XCTAssertNotNil(front, "the Collector app did not come to the front")
         if let f = front { XCTAssertLessThan(f, 5.0, "the Collector app came to the front later than 5 s") }
@@ -57,6 +55,8 @@ final class ShareUITests: XCTestCase {
         let page = collector.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ OR identifier == %@", "share-page", "share-page")).firstMatch
         let sawPage = page.waitForExistence(timeout: 4)
         lines.append("progress page seen: \(sawPage) at " + since())
+        let doneText = collector.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "share-title")).firstMatch
+        if doneText.exists { lines.append("page title: " + doneText.label) }
         note("\(prefix)-r8-collector-tree", collector.debugDescription)
         XCTAssertTrue(sawPage, "no progress page")
 
@@ -75,10 +75,8 @@ final class ShareUITests: XCTestCase {
 
         if expectBackToSource {
             var back: Double?
-            while Date().timeIntervalSince(t0) < 40 {
-                if source.state == .runningForeground && collector.state != .runningForeground { back = Date().timeIntervalSince(t0); break }
-                usleep(150_000)
-            }
+            // the page shows the full bar, waits 0.6 s and opens the source app; wait for the source to be in front
+            if source.wait(for: .runningForeground, timeout: 40) { back = Date().timeIntervalSince(t0) }
             lines.append("source app in front again: " + (back.map { String(format: "%.2f s", $0) } ?? "NO within 40 s"))
             XCTAssertNotNil(back, "the source app was not in front again")
         } else {
