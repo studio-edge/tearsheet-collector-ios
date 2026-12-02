@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import UIKit
 
 enum TSBgError: Error, LocalizedError {
     case badUrl
@@ -72,6 +73,31 @@ final class TSBackground: NSObject, URLSessionDownloadDelegate, URLSessionDataDe
         sessions[identifier] = s
         bornAt[identifier] = Date()
         return s
+    }
+
+    /// Round 7: make the sessions of the extensions again (identifier = extension bundle id + ".kick"). Two effects:
+    /// the stored events of finished kick tasks arrive (see didCompleteWithError), and the log says how many kick tasks
+    /// are still waiting. Called at the start and by the report.
+    func probeKickSessions() {
+        // Only while the app is in front: an extension and the app must not use one session at the same time.
+        DispatchQueue.main.async { [weak self] in
+            guard UIApplication.shared.applicationState != .background else { return }
+            self?.probeKickSessionsNow()
+        }
+    }
+
+    private func probeKickSessionsNow() {
+        let plugins = Bundle.main.builtInPlugInsURL
+        let urls = (plugins.flatMap { try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) }) ?? []
+        for u in urls where u.pathExtension == "appex" {
+            guard let id = Bundle(url: u)?.bundleIdentifier else { continue }
+            let kickId = id + ".kick"
+            let s = session(kickId)
+            s.getAllTasks { tasks in
+                let states = tasks.map { String($0.state.rawValue) }.joined(separator: ",")
+                BgAppGroup.appendKickLog("probe \(kickId): \(tasks.count) task(s) known to iOS, states [\(states)] (0 running, 1 suspended, 2 cancelling, 3 completed)")
+            }
+        }
     }
 
     /// Called by the app delegate when iOS starts the app for finished background tasks.
@@ -269,6 +295,16 @@ final class TSBackground: NSObject, URLSessionDownloadDelegate, URLSessionDataDe
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let d = task.taskDescription, d.hasPrefix("kick:") {
+            // Round 7: the kick request of the Share Extension ended. This line shows that iOS ran it, and in which process state.
+            let code = (task.response as? HTTPURLResponse)?.statusCode ?? 0
+            let sid = session.configuration.identifier ?? "?"
+            let why = error?.localizedDescription ?? "none"
+            DispatchQueue.main.async {
+                BgAppGroup.appendKickLog("kick task ended in the app: session \(sid), HTTP \(code), error \(why), app state \(UIApplication.shared.applicationState.rawValue)")
+            }
+            return
+        }
         guard let key = task.taskDescription, !key.hasPrefix("kick:") else { return }
         let id = task.taskIdentifier
         lock.lock()

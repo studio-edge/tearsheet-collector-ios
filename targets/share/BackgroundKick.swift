@@ -11,8 +11,18 @@ import Foundation
 /// Keychain group would need an entitlement that a free Apple ID may not give (GUESS, not tested).
 enum BackgroundKick {
     private final class Delegate: NSObject, URLSessionDownloadDelegate {
+        let groupURL: URL
+        init(groupURL: URL) { self.groupURL = groupURL }
         func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
+        // Round 7: only reached when the extension is still alive at the end of the request.
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            let code = (task.response as? HTTPURLResponse)?.statusCode ?? 0
+            BackgroundKick.appendLog(groupURL, "kick task ended in the extension: HTTP " + String(code) + ", error " + (error?.localizedDescription ?? "none"))
+        }
     }
+
+    /// Round 7: keep the session object alive after fire() returns (a local session may be released before iOS has taken the task).
+    private static var keep: [URLSession] = []
 
     /// Round 6: one line per event in bg/kick.log (tail shown in Diagnostics), to see whether iOS starts the app after a share.
     static func appendLog(_ group: URL, _ text: String) {
@@ -44,7 +54,8 @@ enum BackgroundKick {
         config.sessionSendsLaunchEvents = true
         config.isDiscretionary = false
         config.waitsForConnectivity = true
-        let session = URLSession(configuration: config, delegate: Delegate(), delegateQueue: nil)
+        let session = URLSession(configuration: config, delegate: Delegate(groupURL: group.url), delegateQueue: nil)
+        keep.append(session)
         var request = URLRequest(url: url)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("1", forHTTPHeaderField: "X-TS-Inbox-V")

@@ -11,6 +11,7 @@ public final class TearsheetBackgroundAppDelegate: ExpoAppDelegateSubscriber {
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         _ = TSBackground.shared.session(TSBackground.mainIdentifier)
+        TSBackground.shared.probeKickSessions()
         BgAppGroup.appendKickLog("app launch, state \(application.applicationState.rawValue) (0 active, 1 inactive, 2 background)")
         return true
     }

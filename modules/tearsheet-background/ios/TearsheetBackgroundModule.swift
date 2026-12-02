@@ -55,6 +55,8 @@ public final class TearsheetBackgroundModule: Module {
 
         // The App Group lookup: every name tried, its result, and the raw profile values (JSON text).
         AsyncFunction("groupReport") { () -> String in
+            TSBackground.shared.probeKickSessions()
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
             let data = (try? JSONSerialization.data(withJSONObject: BgAppGroup.report(), options: [.prettyPrinted, .sortedKeys])) ?? Data()
             return String(data: data, encoding: .utf8) ?? "{}"
         }
