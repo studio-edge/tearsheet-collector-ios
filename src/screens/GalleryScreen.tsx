@@ -1,6 +1,6 @@
 // The phone gallery: a grid of what this phone saved, with filters, search, an item view, edits and
 // delete. Plain system controls (DECISIONS item 4).
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, FlatList, Modal, Pressable, SafeAreaView, ScrollView, View, useWindowDimensions, PlatformColor } from 'react-native';
 import { Text, TextInput } from '../ui/Themed';
 
@@ -156,6 +156,11 @@ export default function GalleryScreen({ columns }: { columns: number }) {
   const version = useVersion(gallery.store.subscribe.bind(gallery.store));
   const { width } = useWindowDimensions();
   const [q, setQ] = useState<GalleryQuery>({ sort: 'newest' });
+  // a new search or filter starts at the top of the list (the scroll place of the old list made the first results invisible)
+  const listRef = useRef<{ scrollToOffset?: (o: { offset: number; animated: boolean }) => void } | null>(null);
+  useEffect(() => {
+    listRef.current?.scrollToOffset?.({ offset: 0, animated: false });
+  }, [q.search, q.kind, q.state, q.minStars, q.folder, q.tag, q.sort]);
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<string | null>(null);
@@ -229,6 +234,7 @@ export default function GalleryScreen({ columns }: { columns: number }) {
       </View>
       {tiles.length === 0 ? <Text style={{ padding: 12 }}>{gallery.store.records.length === 0 ? 'Nothing saved on this phone yet. Share a picture or a link to TEARSHEET.' : 'No item matches the filters.'}</Text> : null}
       <TileList
+        listRef={listRef}
         key={`cols-${cols}`}
         data={tiles}
         numColumns={cols}

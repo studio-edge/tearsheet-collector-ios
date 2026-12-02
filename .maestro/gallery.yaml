@@ -9,6 +9,7 @@ appId: net.studioedge.tearsheet.collector
 - tapOn: "Settings"
 - scrollUntilVisible:
     element: "Add 1000 test items to the gallery"
+- tapOn: "Remove the test items"
 - tapOn: "Add 1000 test items to the gallery"
 - tapOn: "Gallery"
 - extendedWaitUntil:
@@ -29,13 +30,7 @@ appId: net.studioedge.tearsheet.collector
 - hideKeyboard
 # select first: proves that a tap reaches a tile (the long press and the select mode use the same Pressable)
 - tapOn: "Select"
-# the list keeps its scroll place after the search: swipe it back to the top, then tap the tile by its text (round 4: the tile was above the screen and the tap went to the Queue tab button)
-- swipe:
-    direction: DOWN
-- swipe:
-    direction: DOWN
-- swipe:
-    direction: DOWN
+# a new search starts at the top of the list (app change, round 5): the tile is visible; tap it by its text
 - tapOn: "tile Test item 77"
 - assertVisible: "1 selected"
 - takeScreenshot: gallery-select
@@ -44,13 +39,7 @@ appId: net.studioedge.tearsheet.collector
 - tapOn: "Cancel"
 - tapOn: "Done selecting"
 # item view and edit
-# the list keeps its scroll place after the search: swipe it back to the top, then tap the tile by its text (round 4: the tile was above the screen and the tap went to the Queue tab button)
-- swipe:
-    direction: DOWN
-- swipe:
-    direction: DOWN
-- swipe:
-    direction: DOWN
+# a new search starts at the top of the list (app change, round 5): the tile is visible; tap it by its text
 - tapOn: "tile Test item 77"
 - waitForAnimationToEnd
 - takeScreenshot: gallery-item-top
