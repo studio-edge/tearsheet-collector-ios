@@ -19,6 +19,7 @@ const mem = new MemFiles();
 const up = fake.uploader(mem);
 const base = `http://127.0.0.1:${port}`;
 const counters: Record<string, number> = {};
+const postTimes: number[] = [];
 const hit = (k: string) => (counters[k] = (counters[k] ?? 0) + 1);
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
@@ -56,6 +57,8 @@ createServer(async (req, res) => {
   for await (const c of req) chunks.push(c as Buffer);
   const body = Buffer.concat(chunks);
   const url = `${base}${req.url}`;
+  // Round 8: the time of every create call, for the share-flow timing of the UI test
+  if (req.method === 'POST' && /\/v1\/phone\/items$/.test((req.url ?? '').split('?')[0])) postTimes.push(Date.now());
   const path = (req.url ?? '').split('?')[0];
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(req.headers)) if (typeof v === 'string') headers[k.toLowerCase() === 'authorization' ? 'Authorization' : k] = v;
@@ -123,7 +126,7 @@ createServer(async (req, res) => {
   if (req.method === 'GET' && path === '/__stats') {
     const puts = fake.calls.filter((c) => c.startsWith('PUT')).length;
     const items = [...fake.items.values()].map((it) => ({ name: it.meta?.name, kind: it.meta?.kind, size: it.meta?.size, status: it.status, group: it.meta?.group?.key, index: it.meta?.group?.index, count: it.meta?.group?.count }));
-    return send(200, JSON.stringify({ puts, counters, items }));
+    return send(200, JSON.stringify({ puts, counters, items, posts: postTimes }));
   }
   // ---- the inbox contract ----
   const part = /\/file\/parts\/(\d+)$/.exec(path);

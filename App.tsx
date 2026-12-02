@@ -1,6 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useState } from 'react';
-import { AppState, Button, PlatformColor, SafeAreaView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, Button, Linking, PlatformColor, SafeAreaView, StyleSheet, Text, View } from 'react-native';
 
 import { Component, type ReactNode } from 'react';
 
@@ -12,6 +12,8 @@ import { LinksScreen, PhotosFilesScreen } from './src/screens/ImportScreen';
 import DiagnosticsScreen from './src/screens/DiagnosticsScreen';
 import QueueScreen from './src/screens/QueueScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
+import SharePage from './src/screens/SharePage';
+import { parseShareLink, type ShareLink } from './src/core/shareflow';
 
 // Plain system controls only: function first, design later (DECISIONS item 4).
 type Tab = 'Queue' | 'Gallery' | 'Import' | 'Links' | 'Settings' | 'Diagnostics';
@@ -56,16 +58,40 @@ function AppInner() {
     crumb(`tab ${tab}`);
   }, [tab]);
   const [state, setState] = useState<CoreState>(core.state());
+  // Round 8: the share page (deep link from the Share Extension, cold start or warm start)
+  const [share, setShare] = useState<ShareLink | null>(null);
+  const handled = useRef(new Set<string>());
+  const startNormal = useCallback(async () => {
+    try {
+      await gallery.init();
+    } catch {
+      /* the gallery is optional: the queue still runs */
+    }
+    core.tick();
+  }, []);
+  const openShare = useCallback((url: string | null | undefined) => {
+    const link = parseShareLink(url);
+    if (!link || handled.current.has(link.id)) return false;
+    handled.current.add(link.id);
+    crumb(`share link ${link.id} src ${link.src}`);
+    setShare(link);
+    return true;
+  }, []);
+
+  useEffect(() => {
+    const sub = Linking.addEventListener('url', (e) => {
+      core.init().then(() => openShare(e.url));
+    });
+    return () => sub.remove();
+  }, [openShare]);
 
   useEffect(() => {
     const off = core.subscribe(() => setState({ ...core.state() }));
     core.init().then(async () => {
-      try {
-        await gallery.init();
-      } catch {
-        /* the gallery is optional: the queue still runs */
-      }
-      core.tick();
+      // a cold start from a share: show the page first; the gallery and the other queue work wait
+      const initial = await Linking.getInitialURL().catch(() => null);
+      if (openShare(initial)) return;
+      await startNormal();
     });
     const timer = setInterval(() => core.tick(), 20_000);
     const sub = AppState.addEventListener('change', (s) => {
@@ -81,6 +107,22 @@ function AppInner() {
   const run = useCallback(() => {
     core.tick();
   }, []);
+
+  if (share) {
+    return (
+      <SafeAreaView style={styles.root}>
+        <StatusBar style="auto" />
+        <SharePage
+          link={share}
+          state={state}
+          onClose={() => {
+            setShare(null);
+            startNormal();
+          }}
+        />
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.root}>

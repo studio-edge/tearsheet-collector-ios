@@ -10,6 +10,7 @@ import { recordToAdds } from '../core/ingest';
 import { IPHONE_SAFARI_UA } from '../fetchlab/methods';
 import { once } from '../core/once';
 import { Queue, type QueueEnv } from '../core/queue';
+import { itemsOfRecord } from '../core/shareflow';
 import { DEFAULT_SETTINGS, type Catalog, type Pairing, type QueueItem, type Settings } from '../core/types';
 import { parseRecord } from '../inbox/record';
 import { nativeBackground } from '../../modules/tearsheet-background';
@@ -98,6 +99,7 @@ export class AppCore {
         if (path && kind) await makeThumb(path, kind, `${it.id}.jpg`);
       },
       downloadHeaders: { 'User-Agent': IPHONE_SAFARI_UA },
+      onChange: () => this.emit(),
     };
     this.queue = new Queue(env);
   }
@@ -157,14 +159,17 @@ export class AppCore {
     await this.queue.load();
     this.loaded = true;
     setLegacyMove(this.settings.legacyMove);
-    await this.writeGroupSettings();
-    await this.writeAuthFile();
-    try {
-      const g = this.groupDir();
-      if (g) await nativeBackground?.excludeFromBackup(g.uri + 'state'); // F13
-    } catch {
-      /* not important */
-    }
+    // Round 8: these three writes are not needed to show the share page: they run beside it.
+    void (async () => {
+      await this.writeGroupSettings().catch(() => undefined);
+      await this.writeAuthFile();
+      try {
+        const g = this.groupDir();
+        if (g) await nativeBackground?.excludeFromBackup(g.uri + 'state'); // F13
+      } catch {
+        /* not important */
+      }
+    })();
     this.emit();
   }
 
@@ -301,6 +306,18 @@ export class AppCore {
       }
     }
     return added;
+  }
+
+  /**
+   * Round 8: the share page. Reads the new records, then runs the items of this record at once, before other queue work.
+   * Returns when nothing of this record is due (done, waiting for a retry, or needing attention).
+   */
+  async runShare(id: string): Promise<void> {
+    await this.init();
+    await this.ingest();
+    this.emit();
+    await this.queue.run((it) => itemsOfRecord([it], id).length > 0);
+    this.emit();
   }
 
   /** One round: ingest, send, read the status feed. Safe to call often. */

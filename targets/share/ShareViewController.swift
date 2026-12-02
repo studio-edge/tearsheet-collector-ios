@@ -135,14 +135,46 @@ class ShareViewController: UIViewController {
             child.view.removeFromSuperview()
             child.removeFromParent()
         }
-        var message = "Saved"
-        if ok {
-            // F12: with no pairing the item is kept on the phone and waits; say so.
-            if BackgroundKick.fire() == "no-auth" { message = "Kept on this phone. Open TEARSHEET and pair to send it." }
-        } else {
-            message = "Not saved: write error"
+        guard ok else {
+            finish(message: "Not saved: write error", ok: false)
+            return
         }
-        finish(message: message, ok: ok)
+        // The kick stays (a second way when the app is not started); the main way is to open the app now (round 8).
+        let kick = BackgroundKick.fire()
+        let groupURL = AppGroup.resolve()?.url
+        var components = URLComponents()
+        components.scheme = "tearsheetcollector"
+        components.host = "share"
+        components.queryItems = [
+            URLQueryItem(name: "id", value: (record["id"] as? String) ?? ""),
+            URLQueryItem(name: "src", value: ShareViewController.sourceHint(record)),
+        ]
+        guard let url = components.url, let groupURL = groupURL else {
+            finish(message: "Saved. Open TEARSHEET Collector to send.", ok: true)
+            return
+        }
+        label.text = "Opening TEARSHEET Collector..."
+        AppOpener.open(url, from: self, groupURL: groupURL) { [weak self] opened in
+            if opened {
+                self?.finish(message: "Opening TEARSHEET Collector...", ok: true, delay: 0.1)
+            } else {
+                // F12: with no pairing the item is kept on the phone and waits; say so.
+                let text = kick == "no-auth" ? "Kept on this phone. Open TEARSHEET Collector and pair to send it." : "Saved. Open TEARSHEET Collector to send."
+                self?.finish(message: text, ok: true)
+            }
+        }
+    }
+
+    /// Where the person came from, as far as the shared items say (no private API): an instagram.com link = Instagram,
+    /// a picture or video file = Photos, anything else = other.
+    private static func sourceHint(_ record: [String: Any]) -> String {
+        let attachments = (record["attachments"] as? [[String: Any]]) ?? []
+        for a in attachments {
+            let text = (a["url"] as? String) ?? (a["text"] as? String) ?? ""
+            if text.range(of: "instagram.com", options: .caseInsensitive) != nil { return "instagram" }
+        }
+        if attachments.contains(where: { $0["file"] != nil }) { return "photos" }
+        return "other"
     }
 
     /// Add Details: show the form. Files are already copied; Save writes record.json, Cancel removes the folder.
@@ -258,11 +290,11 @@ class ShareViewController: UIViewController {
         }
     }
 
-    private func finish(message: String, ok: Bool) {
+    private func finish(message: String, ok: Bool, delay customDelay: TimeInterval? = nil) {
         label.text = message
         label.numberOfLines = 0
         if !ok { label.font = UIFont.preferredFont(forTextStyle: .caption1) }
-        let delay: TimeInterval = ok ? 0.8 : (message.count > 80 ? 30.0 : 2.0)
+        let delay: TimeInterval = customDelay ?? (ok ? 0.8 : (message.count > 80 ? 30.0 : 2.0))
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             if ok {
                 self?.extensionContext?.completeRequest(returningItems: [], completionHandler: nil)

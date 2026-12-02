@@ -37,4 +37,20 @@ describe('share and forget wake path (source rules)', () => {
     expect(bg).toMatch(/kick task ended in the app/);
     expect(bg).toMatch(/func probeKickSessions/);
   });
+
+  it('round 8: the extension opens the app with the share link and tries three methods in order, each logged', () => {
+    const opener = read('targets/share/AppOpener.swift');
+    const view = read('targets/share/ShareViewController.swift');
+    for (const m of ['m1 responder UIApplication.open', 'm2 responder openURL:', 'm3 extensionContext.open']) expect(opener).toContain(m);
+    // order of the calls: m1, then m2 (goMethod2), then m3 (called at the end of method2)
+    expect(opener).toMatch(/method2\(\)\s*
+\s*\}/);
+    expect(opener).toMatch(/\{ method3\(\) \}/);
+    expect(opener).toMatch(/BackgroundKick\.appendLog/);
+    expect(view).toMatch(/tearsheetcollector/);
+    expect(view).toMatch(/AppOpener\.open\(/);
+    expect(view).toMatch(/Saved\. Open TEARSHEET Collector to send\./);
+    // the scheme of the link is the scheme of the app
+    expect(JSON.parse(read('app.json')).expo.scheme).toBe('tearsheetcollector');
+  });
 });

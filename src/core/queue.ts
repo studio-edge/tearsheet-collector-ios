@@ -56,6 +56,8 @@ export interface QueueEnv {
   resolvePath?(path: string): string;
   /** Fix round 3: the form to store for a path (no container id), see core/paths.ts toStoredPath. */
   storePath?(path: string): string;
+  /** Round 8: called after every history line and every save, so a page can show the progress. */
+  onChange?(): void;
 }
 
 const KEY = 'queue.v1';
@@ -153,6 +155,7 @@ export class Queue {
     const list = (it.history ??= []);
     list.push({ t: this.env.now(), step, result, ...extra });
     if (list.length > 40) list.splice(0, list.length - 40);
+    this.env.onChange?.();
   }
 
   /** The id the server knows (a re-created item gets a new one; the queue id stays for the gallery). */
@@ -281,10 +284,10 @@ export class Queue {
   }
 
   /** One pass over everything that is due. Returns when nothing is due. */
-  async run(): Promise<RunSummary> {
+  async run(only?: (it: QueueItem) => boolean): Promise<RunSummary> {
     const summary: RunSummary = { processed: 0, failed: 0, authRequired: false };
     for (let guard = 0; guard < 10_000; guard++) {
-      const due = this.items.find((i) => (i.status === 'queued' || i.status === 'retry') && i.nextAt <= this.env.now() && i.phase !== 'uploaded' && !this.busyIds.has(i.id));
+      const due = this.items.find((i) => (!only || only(i)) && (i.status === 'queued' || i.status === 'retry') && i.nextAt <= this.env.now() && i.phase !== 'uploaded' && !this.busyIds.has(i.id));
       if (!due) break;
       if (this.authRequired) break;
       this.busyIds.add(due.id);

@@ -408,4 +408,25 @@ describe('fix round 1', () => {
     await w.q.run();
     expect(w.q.items[0].status).not.toBe('attention');
   });
+
+  // ---- Round 8: the share page runs the items of ONE record first ----
+  it('round 8: run(only) processes the items of one record and leaves the others queued', async () => {
+    const w = world();
+    for (const [n, key] of [['AAAAAAAA', 'ra#0'], ['BBBBBBBB', 'rb#0']]) {
+      const dir = `/g/inbox/20261202-10000${n === 'AAAAAAAA' ? 0 : 1}-${n}`;
+      shareFile(w, `${dir}/f.jpg`, 'data-' + n);
+      await w.q.add([{ source: { type: 'file', path: `${dir}/f.jpg`, originalName: 'f.jpg' }, details: {}, itemSource: 'share', srcKey: key, recordDir: dir }]);
+    }
+    const changes: number[] = [];
+    w.env.onChange = () => changes.push(1);
+    await w.q.run((it) => !!it.recordDir && it.recordDir.endsWith('/20261202-100001-BBBBBBBB'));
+    const a = w.q.items.find((i) => i.recordDir?.endsWith('AAAAAAAA'))!;
+    const b = w.q.items.find((i) => i.recordDir?.endsWith('BBBBBBBB'))!;
+    expect(b.phase).toBe('uploaded');
+    expect(a.phase).toBe('new');
+    expect(puts(w)).toBe(1);
+    expect(changes.length).toBeGreaterThan(0);
+    await w.q.run();
+    expect(a.phase).toBe('uploaded');
+  });
 });

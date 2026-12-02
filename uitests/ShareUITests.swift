@@ -19,6 +19,76 @@ final class ShareUITests: XCTestCase {
         try? png.write(to: URL(fileURLWithPath: "\(outDir)/\(name).png"))
     }
 
+    // ---- Round 8: after the extension saved, the Collector app must come to the front, show the progress page,
+    // the mock server must get the item, and (Photos) the source app must be in front again. All times are measured.
+    let collectorId = "net.studioedge.tearsheet.collector"
+
+    func mockStats() -> (items: Int, posts: [Double])? {
+        guard let url = URL(string: "http://127.0.0.1:47999/__stats") else { return nil }
+        var result: (Int, [Double])?
+        let sem = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: url) { data, _, _ in
+            if let data = data, let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                let items = (obj["items"] as? [Any])?.count ?? 0
+                let posts = (obj["posts"] as? [Double]) ?? []
+                result = (items, posts)
+            }
+            sem.signal()
+        }.resume()
+        _ = sem.wait(timeout: .now() + 3)
+        return result
+    }
+
+    func checkReturnFlow(prefix: String, source: XCUIApplication, t0: Date, itemsBefore: Int, expectBackToSource: Bool) {
+        let collector = XCUIApplication(bundleIdentifier: collectorId)
+        var lines: [String] = ["ios \(UIDevice.current.systemVersion)", "t0 = tap on Save in the extension"]
+        func since() -> String { String(format: "%.2f s", Date().timeIntervalSince(t0)) }
+
+        var front: Double?
+        while Date().timeIntervalSince(t0) < 12 {
+            if collector.state == .runningForeground { front = Date().timeIntervalSince(t0); break }
+            usleep(100_000)
+        }
+        lines.append("collector in front: " + (front.map { String(format: "%.2f s", $0) } ?? "NO within 12 s"))
+        XCTAssertNotNil(front, "the Collector app did not come to the front")
+        if let f = front { XCTAssertLessThan(f, 5.0, "the Collector app came to the front later than 5 s") }
+        shot("\(prefix)-r8-collector-front")
+
+        let page = collector.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ OR identifier == %@", "share-page", "share-page")).firstMatch
+        let sawPage = page.waitForExistence(timeout: 4)
+        lines.append("progress page seen: \(sawPage) at " + since())
+        note("\(prefix)-r8-collector-tree", collector.debugDescription)
+        XCTAssertTrue(sawPage, "no progress page")
+
+        var serverAt: Double?
+        let deadline = Date().addingTimeInterval(30)
+        while Date() < deadline {
+            if let st = mockStats(), st.items > itemsBefore {
+                serverAt = Date().timeIntervalSince(t0)
+                if let last = st.posts.last { lines.append(String(format: "server POST item at %.2f s after t0", last / 1000 - t0.timeIntervalSince1970)) }
+                break
+            }
+            usleep(150_000)
+        }
+        lines.append("server has the item: " + (serverAt.map { String(format: "%.2f s", $0) } ?? "NO within 30 s"))
+        XCTAssertNotNil(serverAt, "the mock server did not get the item")
+
+        if expectBackToSource {
+            var back: Double?
+            while Date().timeIntervalSince(t0) < 40 {
+                if source.state == .runningForeground && collector.state != .runningForeground { back = Date().timeIntervalSince(t0); break }
+                usleep(150_000)
+            }
+            lines.append("source app in front again: " + (back.map { String(format: "%.2f s", $0) } ?? "NO within 40 s"))
+            XCTAssertNotNil(back, "the source app was not in front again")
+        } else {
+            lines.append("source app: stays on the page by design (source unknown); collector state \(collector.state.rawValue) at " + since())
+        }
+        shot("\(prefix)-r8-end")
+        note("\(prefix)-r8-timing", lines.joined(separator: "
+"))
+    }
+
     func testShareFromPhotos() throws {
         let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
         photos.launch()
@@ -85,13 +155,15 @@ final class ShareUITests: XCTestCase {
         shot("07-extension-form")
         note("07-extension-tree", photos.debugDescription)
         let save = photos.buttons["Save"]
+        let before = mockStats()?.items ?? 0
+        var t0 = Date()
         if save.waitForExistence(timeout: 5) {
+            t0 = Date()
             save.tap()
-            sleep(2)
-            shot("08-saved")
         } else {
             note("08-save", "no Save button (Auto Save mode, or the form did not show)")
         }
+        checkReturnFlow(prefix: "photos", source: photos, t0: t0, itemsBefore: before, expectBackToSource: true)
     }
 
     /// Safari: the page is opened before the test with simctl openurl. Open the share sheet from the toolbar and choose TEARSHEET.
@@ -150,12 +222,14 @@ final class ShareUITests: XCTestCase {
         sleep(3)
         shot("s05-extension-form")
         let save = safari.buttons["Save"]
+        let before = mockStats()?.items ?? 0
+        var t0 = Date()
         if save.waitForExistence(timeout: 5) {
+            t0 = Date()
             save.tap()
-            sleep(2)
-            shot("s06-saved")
         } else {
             note("s06-save", "no Save button (Auto Save mode, or the form did not show)")
         }
+        checkReturnFlow(prefix: "safari", source: safari, t0: t0, itemsBefore: before, expectBackToSource: false)
     }
 }
