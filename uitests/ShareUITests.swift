@@ -85,8 +85,7 @@ final class ShareUITests: XCTestCase {
             lines.append("source app: stays on the page by design (source unknown); collector state \(collector.state.rawValue) at " + since())
         }
         shot("\(prefix)-r8-end")
-        note("\(prefix)-r8-timing", lines.joined(separator: "
-"))
+        note("\(prefix)-r8-timing", lines.joined(separator: "\n"))
     }
 
     func testShareFromPhotos() throws {
