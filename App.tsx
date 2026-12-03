@@ -113,6 +113,7 @@ function AppInner() {
       <SafeAreaView style={styles.root}>
         <StatusBar style="auto" />
         <SharePage
+          key={share.id}
           link={share}
           state={state}
           onClose={() => {

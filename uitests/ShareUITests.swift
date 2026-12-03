@@ -131,6 +131,12 @@ final class ShareUITests: XCTestCase {
         func since() -> Double { Date().timeIntervalSince1970 - start }
         var lines = ["ios \(UIDevice.current.systemVersion)", "mode \(mode), set \(set)"]
 
+        // simctl openurl shows "Open in TEARSHEET Collector?": tap Open (a person's tap; the extension path has no such dialog)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for host in [springboard, photos] {
+            let open = host.buttons["Open"]
+            if open.waitForExistence(timeout: 6) { open.tap(); lines.append("tapped Open in the system dialog"); break }
+        }
         let inFront = collector.wait(for: .runningForeground, timeout: 20)
         lines.append("link to Collector in front: " + (inFront ? String(format: "%.2f s", since()) : "NO"))
         XCTAssertTrue(inFront, "the Collector app did not come to the front")
@@ -253,19 +259,13 @@ final class ShareUITests: XCTestCase {
             XCTFail("TEARSHEET not in the share sheet")
             return
         }
+        let before = mockStats()?.items ?? 0
+        let tTap = Date()
         tearsheet.tap()
-        sleep(3)
+        sleep(1)
         shot("07-extension-form")
         note("07-extension-tree", photos.debugDescription)
-        let save = photos.buttons["Save"]
-        let before = mockStats()?.items ?? 0
-        var t0 = Date()
-        if save.waitForExistence(timeout: 5) {
-            t0 = Date()
-            save.tap()
-        } else {
-            note("08-save", "no Save button (Auto Save mode, or the form did not show)")
-        }
+        let t0 = tTap // Round 9: the extension has no form any more; the clock starts at the tap on TEARSHEET
         checkReturnFlow(prefix: "photos", source: photos, t0: t0, itemsBefore: before, expectBackToSource: true)
     }
 
@@ -321,18 +321,12 @@ final class ShareUITests: XCTestCase {
             XCTFail("TEARSHEET not in the Safari share sheet")
             return
         }
-        tearsheet.tap()
-        sleep(3)
-        shot("s05-extension-form")
-        let save = safari.buttons["Save"]
         let before = mockStats()?.items ?? 0
-        var t0 = Date()
-        if save.waitForExistence(timeout: 5) {
-            t0 = Date()
-            save.tap()
-        } else {
-            note("s06-save", "no Save button (Auto Save mode, or the form did not show)")
-        }
+        let tTap = Date()
+        tearsheet.tap()
+        sleep(1)
+        shot("s05-extension-form")
+        let t0 = tTap
         checkReturnFlow(prefix: "safari", source: safari, t0: t0, itemsBefore: before, expectBackToSource: true)
     }
 }
