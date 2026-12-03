@@ -7,8 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 export function buildInjected() {
-  const parse = readFileSync(join(root, 'src/core/igParse.js'), 'utf8').replace(/^export function /gm, 'function ');
-  const runner = readFileSync(join(root, 'src/core/igRunner.js'), 'utf8');
+  const parse = readFileSync(join(root, 'src/core/igParse.js'), 'utf8').replace(/\r\n/g, '\n').replace(/^export function /gm, 'function ');
+  const runner = readFileSync(join(root, 'src/core/igRunner.js'), 'utf8').replace(/\r\n/g, '\n');
   return `(function () {\n${parse}\n${runner}\n})();\ntrue;\n`;
 }
 export function fileText() {
