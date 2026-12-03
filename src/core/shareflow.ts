@@ -3,6 +3,7 @@
 // and the app shows the selection page (what to take), then the progress, then goes back to the source app.
 // Pure logic (no React, no native calls), so it is tested with Jest.
 import type { QueueItem } from './types';
+import { signInCodeOf, type ReaderCode } from './igReader';
 
 export type ShareSource = 'instagram' | 'photos' | 'other';
 
@@ -125,6 +126,16 @@ export function durationText(seconds: number | undefined): string {
 }
 
 // ---- the progress ----
+
+/** Round 10: a held item of this share ended with "needs your Instagram sign-in" (or a security check): the page offers the sign-in. */
+export function needsIgSignIn(items: QueueItem[], id: string): ReaderCode | null {
+  for (const i of itemsOfRecord(items, id)) {
+    if (i.status !== 'attention') continue;
+    const c = signInCodeOf(i.reason);
+    if (c) return c;
+  }
+  return null;
+}
 
 export type ShareState = 'waiting' | 'working' | 'done' | 'attention';
 

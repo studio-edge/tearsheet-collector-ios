@@ -306,5 +306,16 @@ export class ReaderGate {
   /** Called when he signs in again. */
   resume(): void {
     this.halted = null;
+    // a new sign-in is a new permission: the share that failed because of the session may be read once more
+    this.shares.clear();
   }
+}
+
+/** The outcomes after which the page offers "Sign in to Instagram". */
+export const SIGN_IN_CODES: ReaderCode[] = ['not-signed-in', 'session-ended', 'challenge'];
+
+/** The sign-in outcome that an item reason text stands for (the texts are fixed), or null. */
+export function signInCodeOf(reason: string | undefined): ReaderCode | null {
+  if (!reason) return null;
+  return SIGN_IN_CODES.find((c) => TEXTS[c] === reason) ?? null;
 }

@@ -59,6 +59,9 @@ for (const f of files()) {
       if (new Set(m[0].slice(5)).size > 6) hit(f, n, 'token shape', m[0].slice(0, 12) + '...');
     }
     if (/https?:\/\/[^\s"'<>]*(fbcdn|cdninstagram)/i.test(text)) hit(f, n, 'instagram cdn address', text);
+    // round 10: a session value of a web site (an Instagram cookie with a real-looking value)
+    if (/\b(sessionid|csrftoken|ds_user_id|ig_did|mid|rur)=[A-Za-z0-9%_.:-]{8,}/i.test(text) && !/mocksession|mock-|value/i.test(text)) hit(f, n, 'session value', text);
+    if (/["'](sessionid|csrftoken|ds_user_id)["']\s*[:=]\s*["'][A-Za-z0-9%_.:-]{12,}["']/i.test(text) && !/mock|value/i.test(text)) hit(f, n, 'session value', text);
     if (f !== 'package-lock.json') {
       for (const m of text.matchAll(/[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+\.)+[A-Za-z]{2,}/g)) {
         const domain = m[0].split('@')[1];

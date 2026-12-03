@@ -4,6 +4,7 @@
 import { ApiError, InboxClient } from './client';
 import { pathVariants } from './paths';
 import { cleanMime, extFromContentType, isHeic, stripExtension, typeFromName } from './mime';
+import { itemErrorFor, outcomeText, readerDecision, type ReaderResult } from './igReader';
 import { resolveLink, type Pause } from './resolver';
 import { sharedSlideOfX } from './xresolver';
 import {
@@ -61,6 +62,11 @@ export interface QueueEnv {
   onChange?(): void;
   /** Round 9: the state of the app now: 'active', 'inactive', 'background' (for the upload log). */
   appState?(): string;
+  /**
+   * Round 10 (B82): the signed-in page reader. Used only for an Instagram post that the public route did not give, while the
+   * app is in front (a page load needs a web view), once for one share. Not given = never used.
+   */
+  igReader?: { signedIn(): Promise<boolean>; read(pageUrl: string, shareKey: string): Promise<ReaderResult> };
 }
 
 const HOLD_MS = 120_000;
@@ -798,6 +804,47 @@ export class Queue {
     await this.applySelection(match, [], {});
   }
 
+  /**
+   * Round 10 (B82): the public route gave no media for an Instagram post. With his sign-in and the app in front, ONE page load
+   * of the signed-in reader gives the slides (same `Resolved` shape). Never runs in the background. An outcome that is not
+   * "done" ends the item with a fixed text (no error text of the page).
+   */
+  private async signedInRead(it: QueueItem, url: string, r: Awaited<ReturnType<typeof resolveLink>>): Promise<Awaited<ReturnType<typeof resolveLink>>> {
+    const reader = this.env.igReader;
+    if (!reader || !isInstagramUrl(url)) return r;
+    // after the checks of the public route that are not about a sign-in: 429, server error, no connection
+    if (r.tried.some((t) => t.status === 429)) return r;
+    if (r.tried.length > 0 && r.tried.every((t) => t.status === null || t.status >= 500)) return r;
+    const signedIn = await reader.signedIn();
+    const state = this.env.appState?.() ?? 'active';
+    const d = readerDecision({ isInstagram: true, resolved: r, signedIn, appState: state, alreadyRead: false });
+    if (d.use === false) {
+      if (d.why === 'not-signed-in') throw new ItemError(outcomeText('not-signed-in'), false);
+      // a share from the background drain: the reader waits until the app is open
+      if (d.why === 'background') throw new ItemError('Instagram gives this post only to a signed-in viewer. The phone reads it when the app is open.', true, 30_000);
+      return r;
+    }
+    const t0 = this.env.now();
+    const res = await reader.read(r.pageUrl || url, it.recordDir ?? it.id);
+    this.note(it, 'signed-in reader', `${res.code}, ${res.items} item(s), ${res.route ?? 'no route'}, ${this.env.now() - t0} ms`);
+    if (res.code === 'done' && res.resolved) return res.resolved;
+    const e = itemErrorFor(res.code);
+    throw new ItemError(e.text, e.retryable, e.retryAfterMs);
+  }
+
+  /** After a sign-in: held items that needed attention wait for the selection page again. */
+  async reopenHeld(match: (it: QueueItem) => boolean): Promise<void> {
+    for (const it of this.ofRecord(match)) {
+      if (it.hold && it.phase === 'new' && it.status === 'attention') {
+        it.status = 'queued';
+        it.reason = undefined;
+        it.retries = 0;
+        it.holdAt = this.env.now();
+      }
+    }
+    await this.save();
+  }
+
   /** A link: resolve to media (becomes 1..N remote items), or keep it as a bookmark. */
   private async resolveAndExpand(it: QueueItem, url: string): Promise<void> {
     // F8: study step 8, 3 seconds between two posts of Instagram.
@@ -805,8 +852,9 @@ export class Queue {
       if (this.lastIgAt && this.env.now() - this.lastIgAt < 3000) await this.env.pause();
       this.lastIgAt = this.env.now();
     }
-    const r = await resolveLink(url, this.env.fetch, this.env.pause);
+    let r = await resolveLink(url, this.env.fetch, this.env.pause);
     if (isInstagramUrl(url)) this.lastIgAt = this.env.now();
+    r = await this.signedInRead(it, url, r);
     this.note(it, 'resolve', r.ok ? `${r.slides.length} slide(s)` : `no media (${r.note ?? 'none'})`, { native: JSON.stringify(r.tried).slice(0, 400) });
     if (r.videoWithheld) {
       // Round 6: a video post must give the video. The cover picture is never saved as if it were the post.

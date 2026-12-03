@@ -1,0 +1,118 @@
+// Round 10 (B82): the queue hook of the signed-in reader (the real Queue, a fake reader).
+import { outcomeText, type ReaderCode, type ReaderResult } from '../src/core/igReader';
+import { needsIgSignIn } from '../src/core/shareflow';
+import type { QueueItem } from '../src/core/types';
+import { embedUrl, world } from './helpers/world';
+
+const REC = '/app/records/20261203-100000-aaaaaaaa';
+const ID = REC.split('/').pop()!;
+const ofRec = (i: QueueItem) => i.recordDir === REC;
+const SHARED = 'https://www.instagram.com/reel/GATED1/';
+
+function gatedWorld(opts: { signedIn: boolean; appState?: string; result?: ReaderResult }) {
+  const w = world();
+  const media = { __typename: 'GraphVideo', shortcode: 'GATED1', display_url: 'http://h.test/cover.png', owner: { username: 'example_reels' } };
+  w.webPages.set(embedUrl('GATED1'), { status: 200, body: `<html><body><script>${JSON.stringify({ contextJSON: JSON.stringify({ gql_data: { shortcode_media: media } }) })}</script></body></html>` });
+  const calls: { url: string; key: string }[] = [];
+  w.env.appState = () => opts.appState ?? 'active';
+  w.env.igReader = {
+    signedIn: async () => opts.signedIn,
+    read: async (url, key) => {
+      calls.push({ url, key });
+      return opts.result ?? { code: 'unknown-shape', items: 0, ms: 5 };
+    },
+  };
+  return { w, calls };
+}
+const add = (w: ReturnType<typeof world>) => w.q.add([{ source: { type: 'link', url: SHARED }, details: {}, itemSource: 'share', hold: true, recordDir: REC }]);
+
+const doneResult: ReaderResult = {
+  code: 'done',
+  route: 'page-data',
+  items: 2,
+  ms: 900,
+  resolved: {
+    ok: true,
+    pageUrl: SHARED,
+    author: 'example_reels',
+    caption: 'c',
+    code: 'GATED1',
+    methodId: 'signed-in:page-data',
+    slides: [
+      { url: 'https://a.cdn.example.com/1.mp4', kind: 'video', cover: 'https://a.cdn.example.com/1.jpg', duration: 4 },
+      { url: 'https://a.cdn.example.com/2.jpg', kind: 'image' },
+    ],
+    tried: [{ methodId: 'signed-in:page-data', status: null, slides: 2 }],
+  },
+};
+
+describe('queue hook of the signed-in reader', () => {
+  it('signed in, app in front: the reader gives the slides for the selection page (one read, key = record)', async () => {
+    const { w, calls } = gatedWorld({ signedIn: true, result: doneResult });
+    await add(w);
+    await w.q.resolveRecord(ofRec);
+    expect(calls).toEqual([{ url: SHARED, key: REC }]);
+    expect(w.q.items).toHaveLength(2);
+    expect(w.q.items.map((i) => i.pending?.kind)).toEqual(['video', 'image']);
+    expect(w.q.items.every((i) => i.hold)).toBe(true);
+    expect(w.q.items[0].pending?.group).toEqual({ key: 'ig:GATED1', index: 1, count: 2 });
+    expect(w.q.items[0].history?.some((h) => h.step === 'signed-in reader')).toBe(true);
+  });
+  it('not signed in: the item says why, the page can offer the sign-in, the reader is not called', async () => {
+    const { w, calls } = gatedWorld({ signedIn: false });
+    await add(w);
+    await w.q.resolveRecord(ofRec);
+    expect(calls).toHaveLength(0);
+    expect(w.q.items[0].status).toBe('attention');
+    expect(w.q.items[0].reason).toBe(outcomeText('not-signed-in'));
+    expect(needsIgSignIn(w.q.items, ID)).toBe('not-signed-in');
+  });
+  it('after the sign-in the SAME share goes on: reopen, read again', async () => {
+    const { w, calls } = gatedWorld({ signedIn: false });
+    await add(w);
+    await w.q.resolveRecord(ofRec);
+    expect(needsIgSignIn(w.q.items, ID)).toBe('not-signed-in');
+    // he signs in
+    w.env.igReader = { signedIn: async () => true, read: async (url, key) => (calls.push({ url, key }), doneResult) };
+    await w.q.reopenHeld(ofRec);
+    expect(needsIgSignIn(w.q.items, ID)).toBeNull();
+    await w.q.resolveRecord(ofRec);
+    expect(calls).toHaveLength(1);
+    expect(w.q.items).toHaveLength(2);
+  });
+  it('never in the background: the item waits (retry), the reader is not called', async () => {
+    const { w, calls } = gatedWorld({ signedIn: true, appState: 'background', result: doneResult });
+    await w.q.add([{ source: { type: 'link', url: SHARED }, details: {}, itemSource: 'share' }]);
+    await w.q.run();
+    expect(calls).toHaveLength(0);
+    expect(w.q.items[0].status).toBe('retry');
+  });
+  it('a security check or an ended session: fixed text, offers the sign-in; other codes end with their fixed text', async () => {
+    for (const code of ['challenge', 'session-ended'] as ReaderCode[]) {
+      const { w } = gatedWorld({ signedIn: true, result: { code, items: 0, ms: 3 } });
+      await add(w);
+      await w.q.resolveRecord(ofRec);
+      expect(needsIgSignIn(w.q.items, ID)).toBe(code);
+    }
+    const { w } = gatedWorld({ signedIn: true, result: { code: 'no-video', items: 0, ms: 3 } });
+    await add(w);
+    await w.q.resolveRecord(ofRec);
+    expect(w.q.items[0].reason).toBe(outcomeText('no-video'));
+    expect(needsIgSignIn(w.q.items, ID)).toBeNull();
+  });
+  it('the public route that works is not replaced; a 429 is not a sign-in matter', async () => {
+    const w = world();
+    const calls: string[] = [];
+    w.env.igReader = { signedIn: async () => true, read: async (u) => (calls.push(u), doneResult) };
+    w.webPages.set(embedUrl('PUB1'), { status: 200, body: `<html><body>"contextJSON":null <img class="EmbeddedMediaImage" alt="Instagram post shared by &#064;example_creator" src="https://a.cdn.example.com/p.png"  /></body></html>` });
+    await w.q.add([{ source: { type: 'link', url: 'https://www.instagram.com/p/PUB1/' }, details: {}, itemSource: 'share', hold: true, recordDir: REC }]);
+    await w.q.resolveRecord(ofRec);
+    expect(calls).toHaveLength(0);
+    const w2 = world();
+    w2.env.igReader = { signedIn: async () => true, read: async (u) => (calls.push(u), doneResult) };
+    w2.webPages.set(embedUrl('RATE1'), { status: 429, body: '' });
+    await w2.q.add([{ source: { type: 'link', url: 'https://www.instagram.com/p/RATE1/' }, details: {}, itemSource: 'share', hold: true, recordDir: REC }]);
+    await w2.q.resolveRecord(ofRec);
+    expect(calls).toHaveLength(0);
+  });
+});

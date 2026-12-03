@@ -4,9 +4,12 @@ import { Image } from 'expo-image';
 import { useEffect, useRef, useState } from 'react';
 import { Button, FlatList, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
-import { itemsOfRecord, saveButtonText, selectionText, shareProgress, slideRows, sourceName, toggled, durationText, type ShareLink, type SlideRow } from '../core/shareflow';
+import { itemsOfRecord, needsIgSignIn, saveButtonText, selectionText, shareProgress, slideRows, sourceName, toggled, durationText, type ShareLink, type SlideRow } from '../core/shareflow';
 import { core, type CoreState } from '../native/core';
 import { crumb } from '../native/crumbs';
+import { outcomeText, type ReaderCode } from '../core/igReader';
+import { confirmSignedIn } from '../native/igWeb';
+import IgSignInModal from './IgSignInModal';
 import { returnToSource } from '../native/returnApp';
 import { Text } from '../ui/Themed';
 import { DetailsFields, fieldsFromDetails, detailsFromFields, type FieldsValue } from './parts';
@@ -18,7 +21,7 @@ interface Props {
   onClose: () => void;
 }
 
-type Phase = 'reading' | 'select' | 'saving';
+type Phase = 'reading' | 'select' | 'saving' | 'signin';
 
 const GAP = 6;
 const COLUMNS = 3;
@@ -40,6 +43,41 @@ export default function SharePage({ link, state, onClose }: Props) {
   const sourceLink = firstItem?.linkUrl ?? firstItem?.pending?.pageUrl ?? null;
   const goneBack = useRef(false);
   const savedOnce = useRef(false);
+  const [signCode, setSignCode] = useState<ReaderCode | null>(null);
+  const [signOpen, setSignOpen] = useState(false);
+  const [signNote, setSignNote] = useState('');
+
+  /** After the items are resolved: the sign-in page (Instagram needs it), the save at once, or the selection page. */
+  const afterPrepare = () => {
+    const items = itemsOfRecord(core.queue.items, link.id);
+    const need = needsIgSignIn(core.queue.items, link.id);
+    if (need) {
+      crumb(`share page: Instagram sign-in needed (${need}) after ${Date.now() - startedAt.current} ms`);
+      setSignCode(need);
+      setPhase('signin');
+      return;
+    }
+    crumb(`share page: ${items.length} item(s) to choose from after ${Date.now() - startedAt.current} ms`);
+    if (core.settings.saveWithoutAsking || items.length === 0) {
+      void startSave(items.map((i) => i.id), {});
+    } else {
+      setSelected(new Set(items.map((i) => i.id)));
+      setPhase('select');
+    }
+  };
+
+  /** The sign-in view closed: if he is signed in, the SAME share goes on (the post is read again, once). */
+  const signInClosed = async (left: boolean) => {
+    setSignOpen(false);
+    if (!left) return setSignNote('The sign-in was not completed.');
+    setSignNote('Checking the sign-in...');
+    const ok = await confirmSignedIn();
+    if (!ok) return setSignNote('The sign-in was not completed.');
+    setSignNote('');
+    setPhase('reading');
+    await core.continueShare(link.id);
+    afterPrepare();
+  };
 
   // 1. read the share: new records, links resolved (no download yet)
   useEffect(() => {
@@ -48,17 +86,7 @@ export default function SharePage({ link, state, onClose }: Props) {
     let alive = true;
     core
       .prepareShare(link.id)
-      .then(() => {
-        if (!alive) return;
-        const items = itemsOfRecord(core.queue.items, link.id);
-        crumb(`share page: ${items.length} item(s) to choose from after ${Date.now() - startedAt.current} ms`);
-        if (core.settings.saveWithoutAsking || items.length === 0) {
-          void startSave(items.map((i) => i.id), {});
-        } else {
-          setSelected(new Set(items.map((i) => i.id)));
-          setPhase('select');
-        }
-      })
+      .then(() => alive && afterPrepare())
       .catch((e) => crumb(`share page: prepare error ${String(e)}`));
     return () => {
       alive = false;
@@ -172,6 +200,22 @@ export default function SharePage({ link, state, onClose }: Props) {
           <Button title={saveButtonText(count)} disabled={count === 0} onPress={() => void startSave([...selected], detailsFromFields(fields))} />
           <Button title="Cancel" onPress={() => void (async () => { savedOnce.current = true; await core.cancelShare(link.id); await goBack(); })()} />
         </View>
+      </View>
+    );
+  }
+
+  // ---- Instagram needs the sign-in ----
+  if (phase === 'signin' && signCode) {
+    return (
+      <View style={styles.center} testID="share-signin" accessibilityLabel="share-signin">
+        <Text style={styles.title}>{signCode === 'challenge' ? 'Instagram asks for a check' : 'Instagram needs your sign-in'}</Text>
+        <Text style={styles.detail}>{outcomeText(signCode)}</Text>
+        {signNote ? <Text style={styles.detail}>{signNote}</Text> : null}
+        <View style={styles.buttons}>
+          <Button title="Sign in to Instagram" onPress={() => setSignOpen(true)} />
+          <Button title="Cancel" onPress={() => void (async () => { savedOnce.current = true; await core.cancelShare(link.id); await goBack(); })()} />
+        </View>
+        <IgSignInModal visible={signOpen} startPath={signCode === 'challenge' ? '/' : undefined} onClose={signInClosed} />
       </View>
     );
   }

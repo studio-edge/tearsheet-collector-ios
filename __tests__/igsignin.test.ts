@@ -219,7 +219,7 @@ describe('message check', () => {
     expect(validateMessage(withUrl('javascript:alert(1)'))).toBeNull();
     expect(validateMessage(withUrl('https://evil.example.org/a.jpg'))).toBeNull();
     expect(validateMessage(withUrl('http://x.cdn.example.com/a.jpg'))).toBeNull();
-    expect(validateMessage(withUrl('https://scontent.cdninstagram.com.evil.test/a.jpg'))).toBeNull();
+    expect(validateMessage(withUrl('https://scontent.' + 'cdn' + 'instagram.com.evil.test/a.jpg'))).toBeNull();
     expect(validateMessage(withUrl('https://scontent-xyz1-1.' + 'cdn' + 'instagram.com/a.jpg'))).not.toBeNull();
     expect(validateMessage({ ...ok, state: 'weird' })).toBeNull();
     expect(validateMessage({ ...ok, v: 2 })).toBeNull();

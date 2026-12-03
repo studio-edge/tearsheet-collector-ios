@@ -19,6 +19,7 @@ import { groupDirectory } from './group';
 import { resolveStoredPath, storePath } from './paths';
 import { makeThumb } from './thumbs';
 import { setForceBackgroundDownload, setLegacyMove, FileKV, nativeFiles, nativeUploader } from './adapters';
+import { igSession, readInstagramPost } from './igWeb';
 
 const TOKEN_KEY = 'tearsheet.phoneToken';
 
@@ -102,6 +103,7 @@ export class AppCore {
       downloadHeaders: { 'User-Agent': IPHONE_SAFARI_UA },
       onChange: () => this.emit(),
       appState: () => String(AppState.currentState),
+      igReader: { signedIn: async () => (await igSession.load()).signedIn, read: (u, k) => readInstagramPost(u, k) },
     };
     this.queue = new Queue(env);
   }
@@ -343,6 +345,15 @@ export class AppCore {
     await this.init();
     await this.ingest();
     const match = this.recordMatcher(id);
+    this.queue.touchHold(match);
+    await this.queue.resolveRecord(match);
+    this.emit();
+  }
+
+  /** Round 10: after the Instagram sign-in the same share goes on: held items that needed attention are read again. */
+  async continueShare(id: string): Promise<void> {
+    const match = this.recordMatcher(id);
+    await this.queue.reopenHeld(match);
     this.queue.touchHold(match);
     await this.queue.resolveRecord(match);
     this.emit();
