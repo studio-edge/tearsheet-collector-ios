@@ -14,7 +14,7 @@ SCHEME="$(basename "$WS" .xcworkspace)"
 xcrun simctl openurl "$UDID" "http://127.0.0.1:47999/page" > /dev/null 2>&1 || true
 sleep 6
 xcodebuild test -workspace "$WS" -scheme "$SCHEME" -configuration Release -sdk iphonesimulator \
-  -destination "id=$UDID" -only-testing:ShareUITests/ShareUITests/testShareFromPhotos -only-testing:ShareUITests/ShareUITests/testShareFromSafari -derivedDataPath build/uitest \
+  -destination "id=$UDID" -only-testing:ShareUITests -derivedDataPath build/uitest \
   -resultBundlePath out/uitest/result.xcresult ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES \
   CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" \
   > out/uitest/xcodebuild.log 2>&1

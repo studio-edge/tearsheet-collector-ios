@@ -24,7 +24,7 @@ run_case() { # mode set page
   xcrun simctl launch "$UDID" com.apple.mobileslideshow > /dev/null 2>&1 || true
   sleep 3
   xcodebuild test -workspace "$WS" -scheme "$SCHEME" -configuration Release -sdk iphonesimulator \
-    -destination "id=$UDID" -only-testing:ShareUITests/ShareUITests/testSelectionFlow -derivedDataPath build/uitest \
+    -destination "id=$UDID" -only-testing:ShareUITests -derivedDataPath build/uitest \
     -resultBundlePath "out/uitest/select-$mode-$set.xcresult" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES \
     CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" \
     > "out/uitest/select-$mode-$set.log" 2>&1 &

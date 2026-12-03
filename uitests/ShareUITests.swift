@@ -5,6 +5,14 @@ import XCTest
 final class ShareUITests: XCTestCase {
     let outDir = "/tmp/uitest-out"
 
+    /// Round 9: one xcodebuild test run names the whole class (the full test identifier of a single test gave "Executed 0 tests").
+    /// The selection test runs only when ci-select-flow.sh wrote select-mode.txt; the two share tests run only without it.
+    override func setUpWithError() throws {
+        let selectMode = FileManager.default.fileExists(atPath: "/tmp/uitest-out/select-mode.txt")
+        let isSelect = name.contains("testSelectionFlow")
+        if selectMode != isSelect { throw XCTSkip("not for this run") }
+    }
+
     override func setUp() {
         continueAfterFailure = true
         try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
