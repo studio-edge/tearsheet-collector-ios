@@ -195,6 +195,8 @@ export const nativeFiles: QueueFiles & PartFiles = {
 const bgUploader = bgTransfers ? makeBgUploader(bgTransfers) : null;
 
 export const nativeUploader: Uploader = {
+  begin: bgUploader?.begin,
+  take: bgUploader?.take,
   async put(url, filePath, headers, opts) {
     if (bgUploader) return bgUploader.put(url, filePath, headers, opts);
     const r = await fileOf(filePath).upload(url, {

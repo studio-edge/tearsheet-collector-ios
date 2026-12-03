@@ -429,4 +429,90 @@ describe('fix round 1', () => {
     await w.q.run();
     expect(a.phase).toBe('uploaded');
   });
+
+  // ---- Round 9: selection, group count, parallel download, hold ----
+  const REC = '/g/inbox/20261203-105515-5592D91B';
+  async function addPost(w: World, count: number): Promise<void> {
+    const list = [];
+    for (let n = 1; n <= count; n++) {
+      w.files.downloads.set(`http://h.test/${n}.png`, { status: 200, contentType: 'image/png', bytes: new TextEncoder().encode('PNG' + n) });
+      list.push({
+        source: { type: 'remote' as const, url: `http://h.test/${n}.png`, pageUrl: 'https://www.instagram.com/p/ABC/' },
+        details: {},
+        itemSource: 'share' as const,
+        srcKey: `rec#${n}`,
+        recordDir: REC,
+        hold: true,
+        pending: { group: { key: 'ig:ABC', index: n, count }, slideNo: n, slideCount: count, name: `a ABC ${n} of ${count}`, kind: 'image' as const, author: 'a', pageUrl: 'https://www.instagram.com/p/ABC/' },
+      });
+    }
+    await w.q.add(list);
+  }
+  const ofRec = (it: QueueItem) => it.recordDir?.endsWith('20261203-105515-5592D91B') ?? false;
+
+  it('round 9: held items do not run; a hold that no page renews ends after 2 minutes', async () => {
+    const w = world();
+    await addPost(w, 2);
+    await w.q.run();
+    expect(w.q.items.every((i) => i.phase === 'new')).toBe(true);
+    w.now.t += 121_000;
+    await w.q.run();
+    expect(w.q.items.every((i) => i.phase === 'uploaded')).toBe(true);
+  });
+
+  it('round 9 (R5): K of M slides = a group of K at the server (index 1..K), names keep the real slide number', async () => {
+    const w = world();
+    await addPost(w, 5);
+    const keep = w.q.items.filter((i) => [2, 4, 5].includes(i.pending!.slideNo!)).map((i) => i.id);
+    await w.q.applySelection(ofRec, keep, { tags: ['bts'] });
+    expect(w.q.items).toHaveLength(3);
+    await w.q.run(ofRec, { concurrency: 3 });
+    const srv = [...w.server.items.values()].map((i) => i.meta).sort((a, b) => (a.group!.index) - (b.group!.index));
+    expect(srv.map((m) => m.group)).toEqual([
+      { key: 'ig:ABC', index: 1, count: 3 },
+      { key: 'ig:ABC', index: 2, count: 3 },
+      { key: 'ig:ABC', index: 3, count: 3 },
+    ]);
+    expect(srv.map((m) => m.name)).toEqual(['a ABC 2 of 5', 'a ABC 4 of 5', 'a ABC 5 of 5']);
+    expect(srv[0].notes).toMatch(/Slide 2 of 5/);
+    expect(srv[0].tags).toEqual(['bts']);
+  });
+
+  it('round 9: one slide of five = no group, the notes say the slide and the post (like the slides of a post)', async () => {
+    const w = world();
+    await addPost(w, 5);
+    await w.q.applySelection(ofRec, [w.q.items[2].id], {});
+    await w.q.run(ofRec);
+    const m = [...w.server.items.values()][0].meta;
+    expect(m.group ?? null).toBeNull();
+    expect(m.notes).toMatch(/Slide 3 of 5/);
+    expect(m.notes).toMatch(/Instagram post https:\/\/www\.instagram\.com\/p\/ABC\/ by a/);
+  });
+
+  it('round 9: Cancel drops the record (items and folder)', async () => {
+    const w = world();
+    await addPost(w, 3);
+    await w.q.dropRecord(ofRec);
+    expect(w.q.items).toHaveLength(0);
+  });
+
+  it('round 9 (R2): items of one record download at the same time (concurrency 3)', async () => {
+    const w = world();
+    await addPost(w, 6);
+    await w.q.applySelection(ofRec, w.q.items.map((i) => i.id), {});
+    let now = 0;
+    let peak = 0;
+    const base = w.files.download.bind(w.files);
+    w.files.download = async (u: string, d: string) => {
+      now++;
+      peak = Math.max(peak, now);
+      await new Promise((r) => setTimeout(r, 20));
+      const r = await base(u, d);
+      now--;
+      return r;
+    };
+    await w.q.run(ofRec, { concurrency: 3 });
+    expect(peak).toBe(3);
+    expect(w.q.items.every((i) => i.phase === 'uploaded')).toBe(true);
+  });
 });

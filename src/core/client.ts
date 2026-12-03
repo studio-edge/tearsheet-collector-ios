@@ -15,6 +15,10 @@ export type FetchLike = (
 /** Sends one local file (or a slice already copied to a file) as the raw body of a PUT. */
 export interface Uploader {
   put(url: string, filePath: string, headers: Record<string, string>, opts?: { background?: boolean }): Promise<{ status: number; body: string; retryAfter?: string | null }>;
+  /** Round 9: starts the PUT in an iOS background session and returns at once (iOS sends it, also when the app is not in front). */
+  begin?(url: string, filePath: string, headers: Record<string, string>): Promise<void>;
+  /** Round 9: the result of a begun PUT, or null while it runs. A transport error is thrown. */
+  take?(url: string): Promise<{ status: number; body: string; retryAfter?: string | null; finishedAt?: number; appState?: string } | null>;
 }
 
 /** File access needed for parts. */
@@ -189,6 +193,48 @@ export class InboxClient {
   }
 
   // ---- bytes ----
+  /** Round 9: can this item's bytes be handed to a background session without waiting (single PUT, up to 50 MB)? */
+  canHandOff(meta: ItemMeta): boolean {
+    return !!this.uploader?.begin && !!this.uploader?.take && meta.kind !== 'link' && (meta.size ?? 0) <= SINGLE_MAX;
+  }
+
+  async beginUpload(meta: ItemMeta, filePath: string): Promise<void> {
+    if (!this.uploader?.begin) throw new Error('no background uploader');
+    const headers = this.headers({ 'Content-Type': meta.mime || 'application/octet-stream' });
+    try {
+      await this.uploader.begin(`${this.baseUrl}/v1/phone/items/${meta.id}/file`, filePath, headers);
+    } catch (e) {
+      throw new ApiError(0, 'NETWORK', `Upload could not start: ${String((e as Error)?.message ?? e)}`);
+    }
+  }
+
+  /** The result of a begun upload: null while it runs; an ApiError when the server (or the network) refused it. */
+  async takeUpload(meta: ItemMeta): Promise<{ finishedAt?: number; appState?: string } | null> {
+    if (!this.uploader?.take) return null;
+    let res: { status: number; body: string; retryAfter?: string | null; finishedAt?: number; appState?: string } | null;
+    try {
+      res = await this.uploader.take(`${this.baseUrl}/v1/phone/items/${meta.id}/file`);
+    } catch (e) {
+      throw new ApiError(0, 'NETWORK', `Upload interrupted: ${String((e as Error)?.message ?? e)}`);
+    }
+    if (!res) return null;
+    if (res.status >= 200 && res.status < 300) return { finishedAt: res.finishedAt, appState: res.appState };
+    throw this.uploadError(res);
+  }
+
+  private uploadError(res: { status: number; body: string; retryAfter?: string | null }): ApiError {
+    let json: any = null;
+    try {
+      json = JSON.parse(res.body);
+    } catch {
+      json = null;
+    }
+    const { code, message, ...extra } = json?.error ?? {};
+    const ra = Number(res.retryAfter);
+    const retryAfterMs = Number.isFinite(ra) && ra > 0 ? ra * 1000 : undefined;
+    return new ApiError(res.status, typeof code === 'string' ? code : `HTTP_${res.status}`, typeof message === 'string' ? message : `Upload answered ${res.status}`, extra, retryAfterMs);
+  }
+
   private async putBytes(path: string, filePath: string, mime: string | undefined, background: boolean) {
     if (!this.uploader) throw new Error('no uploader');
     const headers = this.headers({ 'Content-Type': mime || 'application/octet-stream' });

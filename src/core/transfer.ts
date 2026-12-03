@@ -58,6 +58,29 @@ export class BgTransfers {
 
   constructor(private deps: TransferDeps) {}
 
+  /** Round 9: starts (or attaches to) the transfer and returns at once. */
+  async begin(kind: 'upload' | 'download', url: string, path: string, headers: Record<string, string>): Promise<void> {
+    const key = kind === 'upload' ? uploadKey(url) : downloadKey(path);
+    await this.deps.port.start(kind, key, url, path, headers);
+  }
+
+  /** Round 9: the finished result of a begun transfer (read once), or null while it runs. */
+  async take(kind: 'upload' | 'download', url: string, path = ''): Promise<(BgResult & { appState?: string }) | null> {
+    const key = kind === 'upload' ? uploadKey(url) : downloadKey(path);
+    const raw = await this.deps.port.getResult(key);
+    if (raw === null) return null;
+    await this.deps.port.consume(key);
+    let r: BgResult;
+    try {
+      r = JSON.parse(raw) as BgResult;
+    } catch {
+      throw new TransferError('The transfer result could not be read.', true);
+    }
+    if (r.cancelled) throw new TransferError('The transfer was cancelled.', true);
+    if (r.error) throw new TransferError(r.error, true);
+    return r;
+  }
+
   /** Starts (or attaches to) the transfer and returns its result. A transport error is thrown as TransferError. */
   run(kind: 'upload' | 'download', url: string, path: string, headers: Record<string, string>): Promise<BgResult> {
     const key = kind === 'upload' ? uploadKey(url) : downloadKey(path);
@@ -111,6 +134,18 @@ export function makeBgUploader(bg: BgTransfers): Uploader {
       try {
         const r = await bg.run('upload', url, filePath, headers);
         return { status: r.status, body: r.body ?? '', retryAfter: r.retryAfter ?? null };
+      } catch (e) {
+        if (e instanceof TransferError) throw new Error(e.message);
+        throw e;
+      }
+    },
+    async begin(url, filePath, headers) {
+      await bg.begin('upload', url, filePath, headers);
+    },
+    async take(url) {
+      try {
+        const r = await bg.take('upload', url);
+        return r ? { status: r.status, body: r.body ?? '', retryAfter: r.retryAfter ?? null, finishedAt: r.finishedAt, appState: r.appState } : null;
       } catch (e) {
         if (e instanceof TransferError) throw new Error(e.message);
         throw e;

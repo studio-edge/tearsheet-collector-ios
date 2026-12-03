@@ -11,6 +11,11 @@ public final class TearsheetBackgroundAppDelegate: ExpoAppDelegateSubscriber {
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         _ = TSBackground.shared.session(TSBackground.mainIdentifier)
+        TSBackground.shared.setAppState(application.applicationState == .active ? "active" : application.applicationState == .inactive ? "inactive" : "background")
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil) { _ in TSBackground.shared.setAppState("active") }
+        center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: nil) { _ in TSBackground.shared.setAppState("inactive") }
+        center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { _ in TSBackground.shared.setAppState("background") }
         TSBackground.shared.probeKickSessions()
         BgAppGroup.appendKickLog("app launch, state \(application.applicationState.rawValue) (0 active, 1 inactive, 2 background)")
         return true

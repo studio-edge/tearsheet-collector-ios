@@ -92,6 +92,12 @@ export default function SettingsScreen({ state }: { state: CoreState }) {
         <Switch value={state.settings.autoForInstagram} onValueChange={(v) => core.saveSettings({ autoForInstagram: v })} />
       </View>
 
+      <View style={styles.row}>
+        <Text style={styles.flex}>Save without asking (a share goes through at once: no selection page)</Text>
+        <Switch value={state.settings.saveWithoutAsking} onValueChange={(v) => core.saveSettings({ saveWithoutAsking: v })} />
+      </View>
+      <Text>Off = after a share the app shows what it found (all ticked), and asks for folder and tags.</Text>
+
       <Text>Uploads and downloads run in an iOS background session: they go on when you leave the app.</Text>
 
       <GallerySettings state={state} />

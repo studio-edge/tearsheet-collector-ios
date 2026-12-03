@@ -107,7 +107,10 @@ class ShareViewController: UIViewController {
             let settings = AppGroup.loadSettings(groupURL: group.url)
             let text = attachments.compactMap { ($0["url"] as? String) ?? ($0["text"] as? String) }.joined(separator: " ")
             let hasInstagram = text.range(of: "instagram.com", options: .caseInsensitive) != nil
-            let auto = settings.saveMode == "auto" || (settings.autoForInstagram && hasInstagram)
+            // Round 9: the selection page of the app asks what to take; the extension form is not shown any more.
+            let auto = true
+            _ = settings
+            _ = hasInstagram
             let fileCount = attachments.filter { $0["file"] != nil }.count
             let linkCount = attachments.count - fileCount
             let summary = "\(fileCount) file(s), \(linkCount) link(s)" + (hasInstagram ? " (Instagram)" : "")
@@ -125,6 +128,13 @@ class ShareViewController: UIViewController {
     private func writeRecord(_ base: [String: Any], mode: String, details: SaveDetails?, to recordDir: URL) {
         var record = base
         record["mode"] = mode
+        // Round 9: who is the host app? Private key, guarded (it may be nil on new iOS versions). Written to the record and the link.
+        let host = ShareViewController.hostBundleId(self)
+        if let id = host.id { record["hostBundleId"] = id }
+        if let g = AppGroup.resolve()?.url { BackgroundKick.appendLog(g, "host-app: " + host.how) }
+        // the flag tells the app that a selection page will claim this record (it holds the items until Save)
+        let flag = recordDir.appendingPathComponent("interactive.flag")
+        try? Data("1".utf8).write(to: flag)
         if let details = details { record["details"] = details.toDictionary() }
         var ok = false
         if JSONSerialization.isValidJSONObject(record),
@@ -139,8 +149,7 @@ class ShareViewController: UIViewController {
             finish(message: "Not saved: write error", ok: false)
             return
         }
-        // The kick stays (a second way when the app is not started); the main way is to open the app now (round 8).
-        let kick = BackgroundKick.fire()
+        // The main way is to open the app now (round 8). The kick (a second way) is fired only when the app could not be opened.
         let groupURL = AppGroup.resolve()?.url
         var components = URLComponents()
         components.scheme = "tearsheetcollector"
@@ -148,9 +157,12 @@ class ShareViewController: UIViewController {
         components.queryItems = [
             URLQueryItem(name: "id", value: (record["id"] as? String) ?? ""),
             URLQueryItem(name: "src", value: ShareViewController.sourceHint(record)),
+            URLQueryItem(name: "host", value: (record["hostBundleId"] as? String) ?? ""),
         ]
         guard let url = components.url, let groupURL = groupURL else {
-            finish(message: "Saved. Open TEARSHEET Collector to send.", ok: true)
+            try? FileManager.default.removeItem(at: flag)
+            let kick = BackgroundKick.fire()
+            finish(message: kick == "no-auth" ? "Kept on this phone. Open TEARSHEET Collector and pair to send it." : "Saved. Open TEARSHEET Collector to send.", ok: true)
             return
         }
         label.text = "Opening TEARSHEET Collector..."
@@ -159,10 +171,32 @@ class ShareViewController: UIViewController {
                 self?.finish(message: "Opening TEARSHEET Collector...", ok: true, delay: 0.1)
             } else {
                 // F12: with no pairing the item is kept on the phone and waits; say so.
+                try? FileManager.default.removeItem(at: flag)
+                let kick = BackgroundKick.fire()
                 let text = kick == "no-auth" ? "Kept on this phone. Open TEARSHEET Collector and pair to send it." : "Saved. Open TEARSHEET Collector to send."
                 self?.finish(message: text, ok: true)
             }
         }
+    }
+
+    /// The bundle id of the host app (the app he shared from). Private keys, each guarded by responds(to:); returns how it went for the log.
+    static func hostBundleId(_ vc: UIViewController) -> (id: String?, how: String) {
+        var notes: [String] = []
+        let candidates: [(String, NSObject?)] = [("vc", vc), ("ctx", vc.extensionContext), ("parent", vc.parent)]
+        for (label, object) in candidates {
+            guard let object = object else { notes.append(label + ": none"); continue }
+            for key in ["_hostBundleID", "hostBundleID", "_hostApplicationBundleIdentifier"] {
+                if object.responds(to: NSSelectorFromString(key)) {
+                    if let value = object.value(forKey: key) as? String, !value.isEmpty, value != "<null>" {
+                        return (value, label + "." + key + " = " + value)
+                    }
+                    notes.append(label + "." + key + ": empty")
+                } else {
+                    notes.append(label + "." + key + ": no selector")
+                }
+            }
+        }
+        return (nil, "not found (" + notes.joined(separator: "; ") + ")")
     }
 
     /// Where the person came from, as far as the shared items say (no private API): an instagram.com link = Instagram,

@@ -13,6 +13,8 @@ const BASE_HEADERS: Record<string, string> = {
 export interface Slide {
   picture?: string;
   video?: string;
+  /** Seconds, when the page says so (round 9: shown on the selection page). */
+  duration?: number;
 }
 
 export interface Extracted {
@@ -141,7 +143,7 @@ export function extractCaptioned(body: string): Extracted {
       if (pic) pictures.push(pic);
       const video = typeof node.video_url === 'string' ? node.video_url : undefined;
       if (video) videos.push(video);
-      slides.push({ picture: pic, video });
+      slides.push({ picture: pic, video, duration: typeof node.video_duration === 'number' ? node.video_duration : undefined });
     }
     return {
       pictures,

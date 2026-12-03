@@ -191,12 +191,22 @@ describe('Queue on top of background uploads (the chain after an app end)', () =
     srcKey: key,
   });
 
+  /** Round 9: the upload is handed to iOS; the result is read by `reap`. Waits for that. */
+  async function settle(q: Queue): Promise<void> {
+    for (let i = 0; i < 60 && q.items.some((it) => it.phase === 'sending'); i++) {
+      await wait(10);
+      await q.reap();
+    }
+  }
+
   it('uploads a shared file through a background task, once', async () => {
     const w = build();
     w.files.put('/group/inbox/r1/1.png', 'hello picture');
     const q = w.makeQueue(fastSleep);
     await q.add([share('/group/inbox/r1/1.png', 'a.png', 'r1#0.0')]);
     await q.run();
+    expect(q.items[0].phase).toBe('sending');
+    await settle(q);
     expect(q.items[0].phase).toBe('uploaded');
     expect(puts(w.server)).toBe(1);
     expect(w.native.startedKeys).toHaveLength(1);
@@ -214,11 +224,10 @@ describe('Queue on top of background uploads (the chain after an app end)', () =
 
     const q2 = w.makeQueue(fastSleep); // restart: state from disk
     await q2.load();
-    expect(q2.items[0].phase).toBe('created');
-    const run2 = q2.run();
-    await wait(20);
+    expect(q2.items[0].phase).toBe('sending'); // round 9: handed to iOS before the app ended
+    await q2.run();
     await w.native.finishAll(); // the system finishes the upload
-    await run2;
+    await settle(q2);
     expect(q2.items[0].phase).toBe('uploaded');
     expect(puts(w.server)).toBe(1);
     expect(w.native.startedKeys).toHaveLength(1);
@@ -234,11 +243,13 @@ describe('Queue on top of background uploads (the chain after an app end)', () =
       throw new Error('offline');
     };
     await q.run();
+    await settle(q);
     expect(q.items[0].status).toBe('retry');
     expect(q.items[0].phase).toBe('created');
     w.native.perform = good;
     q.items[0].nextAt = 0;
     await q.run();
+    await settle(q);
     expect(q.items[0].phase).toBe('uploaded');
     expect(puts(w.server)).toBe(1);
   });

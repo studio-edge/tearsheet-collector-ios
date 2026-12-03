@@ -3,6 +3,7 @@ import * as Application from 'expo-application';
 import * as Device from 'expo-device';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
+import { AppState } from 'react-native';
 
 import { BUILD_TAG } from '../buildInfo';
 import { InboxClient, parsePairingText } from '../core/client';
@@ -11,7 +12,7 @@ import { IPHONE_SAFARI_UA } from '../fetchlab/methods';
 import { once } from '../core/once';
 import { Queue, type QueueEnv } from '../core/queue';
 import { itemsOfRecord } from '../core/shareflow';
-import { DEFAULT_SETTINGS, type Catalog, type Pairing, type QueueItem, type Settings } from '../core/types';
+import { DEFAULT_SETTINGS, type Catalog, type Details, type Pairing, type QueueItem, type Settings } from '../core/types';
 import { parseRecord } from '../inbox/record';
 import { nativeBackground } from '../../modules/tearsheet-background';
 import { groupDirectory } from './group';
@@ -100,6 +101,7 @@ export class AppCore {
       },
       downloadHeaders: { 'User-Agent': IPHONE_SAFARI_UA },
       onChange: () => this.emit(),
+      appState: () => String(AppState.currentState),
     };
     this.queue = new Queue(env);
   }
@@ -272,8 +274,23 @@ export class AppCore {
     }
   }
 
-  /** Reads new share records from the App Group into the queue. */
-  async ingest(): Promise<number> {
+  private ingestChain: Promise<number> = Promise.resolve(0);
+
+  /**
+   * Reads new share records from the App Group into the queue.
+   * Round 9 (R6a): one owner at a time. A second call (the tick and the share page) waits for the first and then finds nothing new,
+   * so a record is never taken in by two paths ("record.json couldn't be moved ... already exists").
+   */
+  ingest(): Promise<number> {
+    const next = this.ingestChain.then(
+      () => this.ingestOnce(),
+      () => this.ingestOnce(),
+    );
+    this.ingestChain = next.catch(() => 0);
+    return next;
+  }
+
+  private async ingestOnce(): Promise<number> {
     const g = this.groupDir();
     if (!g) return 0;
     const inbox = new Directory(g.uri, 'inbox');
@@ -297,10 +314,14 @@ export class AppCore {
       try {
         const record = parseRecord(await rec.text());
         if (!record) continue;
+        // Round 9: the extension writes interactive.flag when it opened the app for a selection page: the items wait for it.
+        const interactive = new File(entry.uri, 'interactive.flag').exists;
         const { adds } = recordToAdds(record, entry.uri);
-        const made = await this.queue.add(adds);
+        const made = await this.queue.add(adds.map((a) => ({ ...a, hold: interactive })));
         added += made.length;
-        await rec.move(new File(entry.uri, 'record.ingested.json'));
+        const done = new File(entry.uri, 'record.ingested.json');
+        if (done.exists) done.delete();
+        await rec.move(done);
       } catch (e) {
         this.lastError = `ingest ${entry.name}: ${(e as Error).message}`;
       }
@@ -308,16 +329,90 @@ export class AppCore {
     return added;
   }
 
+  /** The items of one share record. */
+  private recordMatcher(id: string): (it: QueueItem) => boolean {
+    return (it) => itemsOfRecord([it], id).length > 0;
+  }
+
   /**
-   * Round 8: the share page. Reads the new records, then runs the items of this record at once, before other queue work.
-   * Returns when nothing of this record is due (done, waiting for a retry, or needing attention).
+   * Round 9: the selection page. Reads the new records, resolves the links of the record (no download), keeps the items on hold.
+   * The page renews the hold while it is open.
+   */
+  async prepareShare(id: string): Promise<void> {
+    await this.init();
+    await this.ingest();
+    const match = this.recordMatcher(id);
+    this.queue.touchHold(match);
+    await this.queue.resolveRecord(match);
+    this.emit();
+  }
+
+  keepHold(id: string): void {
+    this.queue.touchHold(this.recordMatcher(id));
+  }
+
+  /** Save on the selection page: apply the choice (unticked slides go, the details and the group count are set), remember the folder. */
+  async saveShare(id: string, selectedIds: string[], details: Details): Promise<void> {
+    await this.queue.applySelection(this.recordMatcher(id), selectedIds, details);
+    if (details.folderId !== undefined || details.folderPath !== undefined) {
+      await this.saveSettings({ lastFolderId: details.folderId ?? null, lastFolderPath: details.folderPath ?? null });
+    }
+    this.emit();
+  }
+
+  /** Cancel on the selection page: the record goes. */
+  async cancelShare(id: string): Promise<void> {
+    await this.queue.dropRecord(this.recordMatcher(id));
+    this.emit();
+  }
+
+  /** "Save without asking": everything of the record, no details. */
+  async autoShare(id: string): Promise<void> {
+    const match = this.recordMatcher(id);
+    await this.queue.applySelection(
+      match,
+      this.queue.items.filter(match).map((i) => i.id),
+      {},
+    );
+    this.emit();
+  }
+
+  /**
+   * Round 9: runs the items of this record at once, several at the same time, before other queue work. Each item goes download,
+   * hash, create, hand the bytes to an iOS background session. Returns when nothing of this record is due.
    */
   async runShare(id: string): Promise<void> {
     await this.init();
-    await this.ingest();
     this.emit();
-    await this.queue.run((it) => itemsOfRecord([it], id).length > 0);
+    await this.queue.run(this.recordMatcher(id), { concurrency: this.settings.shareParallel ?? 4 });
     this.emit();
+  }
+
+  /** More run time after the app went back to the source app (about 30 s). Returns the id to give to endBackground. */
+  async beginBackground(name: string): Promise<number | null> {
+    try {
+      return (await nativeBackground?.beginBackgroundTask(name)) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  async endBackground(taskId: number | null): Promise<void> {
+    if (taskId === null) return;
+    try {
+      await nativeBackground?.endBackgroundTask(taskId);
+    } catch {
+      /* the task ends by itself */
+    }
+  }
+
+  /** A line in the log of the Share report (kick.log). Never throws. */
+  async log(text: string): Promise<void> {
+    try {
+      await nativeBackground?.log(text);
+    } catch {
+      /* no log is no fault */
+    }
   }
 
   /** One round: ingest, send, read the status feed. Safe to call often. */

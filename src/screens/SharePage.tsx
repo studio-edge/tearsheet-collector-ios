@@ -1,10 +1,15 @@
-// Round 8: the page that opens after a share ("Downloading from Instagram" ... then back to the source app).
-import { useEffect, useRef, useState } from 'react';
-import { Button, Linking, PlatformColor, StyleSheet, Text, View } from 'react-native';
+// Round 8 and 9: the page that opens after a share. Selection (what to take, folder, tags), then the progress
+// ("Downloading from Instagram"), then back to the source app as soon as the files are on the phone. The upload runs on.
+import { Image } from 'expo-image';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Button, FlatList, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
-import { returnUrl, shareProgress, sourceName, type ShareLink } from '../core/shareflow';
+import { itemsOfRecord, saveButtonText, selectionText, shareProgress, slideRows, sourceName, toggled, durationText, type ShareLink, type SlideRow } from '../core/shareflow';
 import { core, type CoreState } from '../native/core';
 import { crumb } from '../native/crumbs';
+import { returnToSource } from '../native/returnApp';
+import { Text } from '../ui/Themed';
+import { DetailsFields, fieldsFromDetails, detailsFromFields, type FieldsValue } from './parts';
 
 interface Props {
   link: ShareLink;
@@ -13,56 +18,185 @@ interface Props {
   onClose: () => void;
 }
 
+type Phase = 'reading' | 'select' | 'saving';
+
+const GAP = 6;
+const COLUMNS = 3;
+
 export default function SharePage({ link, state, onClose }: Props) {
   const startedAt = useRef(Date.now());
-  const [returned, setReturned] = useState(false);
-  const [elapsed, setElapsed] = useState(0);
+  const [phase, setPhase] = useState<Phase>('reading');
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [fields, setFields] = useState<FieldsValue>(() => fieldsFromDetails({ folderId: state.settings.lastFolderId, folderPath: state.settings.lastFolderPath }));
+  const [returned, setReturned] = useState<string | null | 'none'>('none');
+  const [returning, setReturning] = useState(false);
   const progress = shareProgress(state.items, link.id, link.src, !!state.paired);
-  const target = returnUrl(link.src);
+  const rows = useMemo(() => slideRows(state.items, link.id), [state.items, link.id]);
+  const { width } = useWindowDimensions();
+  const tile = Math.floor((width - 24 - GAP * (COLUMNS - 1)) / COLUMNS);
+  const name = sourceName(link.src, link.host);
+  const sourceLink = useMemo(() => {
+    const first = itemsOfRecord(state.items, link.id)[0];
+    return first?.linkUrl ?? first?.pending?.pageUrl ?? null;
+  }, [state.items, link.id]);
+  const goneBack = useRef(false);
+  const savedOnce = useRef(false);
 
+  // 1. read the share: new records, links resolved (no download yet)
   useEffect(() => {
-    crumb(`share page: start ${link.id} src ${link.src}`);
-    if (state.paired) core.runShare(link.id).catch((e) => crumb(`share page: run error ${String(e)}`));
-    const t = setInterval(() => setElapsed(Date.now() - startedAt.current), 500);
-    return () => clearInterval(t);
+    crumb(`share page: start ${link.id} src ${link.src} host ${link.host ?? '-'}`);
+    if (!state.paired) return;
+    let alive = true;
+    core
+      .prepareShare(link.id)
+      .then(() => {
+        if (!alive) return;
+        const items = itemsOfRecord(core.queue.items, link.id);
+        crumb(`share page: ${items.length} item(s) to choose from after ${Date.now() - startedAt.current} ms`);
+        if (core.settings.saveWithoutAsking || items.length === 0) {
+          void startSave(items.map((i) => i.id), {});
+        } else {
+          setSelected(new Set(items.map((i) => i.id)));
+          setPhase('select');
+        }
+      })
+      .catch((e) => crumb(`share page: prepare error ${String(e)}`));
+    return () => {
+      alive = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [link.id]);
 
-  const goBack = () => {
-    if (!target) return;
-    crumb(`share page: back to ${link.src} after ${Date.now() - startedAt.current} ms`);
-    Linking.openURL(target).catch((e) => crumb(`share page: back failed ${String(e)}`));
-    onClose();
+  // the hold of the items lasts while this page is open
+  useEffect(() => {
+    if (phase !== 'select') return;
+    const t = setInterval(() => core.keepHold(link.id), 20_000);
+    return () => clearInterval(t);
+  }, [phase, link.id]);
+
+  const startSave = async (ids: string[], details: Parameters<typeof core.saveShare>[2]) => {
+    if (savedOnce.current) return;
+    savedOnce.current = true;
+    crumb(`share page: Save ${ids.length} after ${Date.now() - startedAt.current} ms`);
+    setPhase('saving');
+    if (ids.length === 0 && !core.settings.saveWithoutAsking) {
+      await core.cancelShare(link.id);
+      await goBack();
+      return;
+    }
+    await core.saveShare(link.id, ids, details);
+    // the work goes on after the page went back: ask iOS for more run time (about 30 s)
+    void core.runShare(link.id).catch((e) => crumb(`share page: run error ${String(e)}`));
   };
 
-  // success: show the full bar for a moment, then go back by itself (when the source is known)
+  const goBack = async () => {
+    if (goneBack.current) return;
+    goneBack.current = true;
+    setReturning(true);
+    const task = await core.beginBackground('share-finish');
+    setTimeout(() => void core.endBackground(task), 28_000);
+    const how = await returnToSource(link.host, link.src, sourceLink);
+    crumb(`share page: back to the source app by ${how ?? 'no method'} after ${Date.now() - startedAt.current} ms`);
+    setReturned(how);
+    setReturning(false);
+  };
+
+  // 3. the files are on the phone: go back at once (the upload runs on in the background)
   useEffect(() => {
-    if (progress.state !== 'done' || returned) return;
-    crumb(`share page: done after ${Date.now() - startedAt.current} ms`);
-    setReturned(true);
-    if (!target) return;
-    const t = setTimeout(goBack, 600);
-    return () => clearTimeout(t);
+    if (phase !== 'saving' || !progress.onPhone || goneBack.current) return;
+    crumb(`share page: files on the phone after ${Date.now() - startedAt.current} ms`);
+    void goBack();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [progress.state]);
+  }, [phase, progress.onPhone]);
 
-  const retrying = progress.state === 'working' && elapsed > 20_000 && progress.detail.includes('trying again');
-  const showButtons = progress.state === 'attention' || retrying;
+  const pct = Math.round(progress.fraction * 100);
+  const attention = progress.state === 'attention';
 
-  return (
-    <View style={styles.root} testID="share-page" accessibilityLabel="share-page">
-      <Text style={styles.title} accessibilityLabel={`share-title ${progress.title}`}>
-        {progress.title}
-      </Text>
-      <View style={styles.track} accessibilityLabel={`share-progress ${Math.round(progress.fraction * 100)} percent`}>
-        <View style={[styles.fill, { width: `${Math.round(progress.fraction * 100)}%` }, progress.state === 'attention' ? styles.bad : null]} />
-      </View>
-      <Text style={styles.detail}>{progress.state === 'attention' ? progress.reason : progress.detail}</Text>
-
-      {progress.state === 'attention' && !state.paired ? <Button title="Open the queue" onPress={onClose} /> : null}
-      {showButtons && state.paired ? (
+  // ---- the selection page ----
+  if (phase === 'select') {
+    const total = rows.length;
+    const count = selected.size;
+    const sharedRow = Math.max(0, Math.floor(rows.findIndex((r) => r.shared) / COLUMNS));
+    const renderTile = ({ item }: { item: SlideRow }) => {
+      const on = selected.has(item.id);
+      const uri = item.preview ? (item.previewIsPath ? 'file://' + core.queue.resolvePath(item.preview).replace(/^file:\/\//, '') : item.preview) : null;
+      return (
+        <Pressable
+          onPress={() => setSelected((s) => toggled(s, item.id))}
+          accessibilityRole="button"
+          accessibilityLabel={`slide-tick-${item.slideNo}`}
+          accessibilityState={{ selected: on }}
+          style={[styles.tile, { width: tile, height: tile }, item.shared ? styles.shared : null]}
+        >
+          {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" recyclingKey={item.id} /> : <View style={[StyleSheet.absoluteFill, styles.blank]} />}
+          {!on ? <View style={[StyleSheet.absoluteFill, styles.dim]} /> : null}
+          <View style={[styles.tick, on ? styles.tickOn : null]}>
+            <Text style={styles.tickText}>{on ? '✓' : ''}</Text>
+          </View>
+          {item.kind === 'video' ? (
+            <View style={styles.videoMark}>
+              <Text style={styles.videoText}>{'▶ ' + durationText(item.duration)}</Text>
+            </View>
+          ) : null}
+          <View style={styles.number}>
+            <Text style={styles.videoText}>{item.slideCount > 1 ? `${item.slideNo}/${item.slideCount}` : item.kind === 'link' ? 'link' : ''}</Text>
+          </View>
+        </Pressable>
+      );
+    };
+    return (
+      <View style={styles.root} testID="share-select" accessibilityLabel="share-select">
+        <Text style={styles.heading}>{`Share from ${name}`}</Text>
+        <View style={styles.row}>
+          <Button title="Select all" onPress={() => setSelected(new Set(rows.map((r) => r.id)))} />
+          <Button title="Select none" onPress={() => setSelected(new Set())} />
+          <Text accessibilityLabel={`selected-count ${count} of ${total}`}>{selectionText(count, total)}</Text>
+        </View>
+        <FlatList
+          data={rows}
+          keyExtractor={(r) => r.id}
+          numColumns={COLUMNS}
+          renderItem={renderTile}
+          columnWrapperStyle={{ gap: GAP }}
+          contentContainerStyle={{ gap: GAP }}
+          style={styles.grid}
+          getItemLayout={(_, index) => ({ length: tile + GAP, offset: (tile + GAP) * Math.floor(index / COLUMNS), index })}
+          initialScrollIndex={sharedRow * COLUMNS < rows.length ? sharedRow * COLUMNS : 0}
+          initialNumToRender={12}
+          ListFooterComponent={
+            <View style={{ paddingVertical: 8 }}>
+              <DetailsFields value={fields} onChange={setFields} catalog={state.catalogFolders || state.catalogTags ? core.catalog : null} show={{ folder: true, tags: true, rating: false, notes: false }} />
+            </View>
+          }
+        />
         <View style={styles.buttons}>
-          {target ? <Button title={`Back to ${sourceName(link.src)}`} onPress={goBack} /> : null}
+          <Button title={saveButtonText(count)} disabled={count === 0} onPress={() => void startSave([...selected], detailsFromFields(fields))} />
+          <Button title="Cancel" onPress={() => void (async () => { savedOnce.current = true; await core.cancelShare(link.id); await goBack(); })()} />
+        </View>
+      </View>
+    );
+  }
+
+  // ---- reading and saving ----
+  const finished = progress.state === 'done';
+  return (
+    <View style={styles.center} testID="share-page" accessibilityLabel="share-page">
+      <Text style={styles.title} accessibilityLabel={`share-title ${phase === 'reading' ? 'Reading the share' : progress.title}`}>
+        {phase === 'reading' && !attention ? (link.src === 'instagram' ? 'Reading the post' : 'Reading the share') : progress.title}
+      </Text>
+      <View style={styles.track} accessibilityLabel={`share-progress ${pct} percent`}>
+        <View style={[styles.fill, { width: `${phase === 'reading' ? 5 : pct}%` }, attention ? styles.bad : null]} />
+      </View>
+      <Text style={styles.detail}>{attention ? progress.reason : progress.detail}</Text>
+
+      {finished && returned === 'none' && returning ? <Text style={styles.detail}>Going back...</Text> : null}
+      {finished && returned === null ? (
+        <Text style={styles.detail}>{'Could not go back by itself. Use the mark at the top left of the screen (◀ ' + name + ') to go back.'}</Text>
+      ) : null}
+      {attention && !state.paired ? <Button title="Open the queue" onPress={onClose} /> : null}
+      {attention && state.paired ? (
+        <View style={styles.buttons}>
+          <Button title={`Back to ${name}`} onPress={() => void goBack()} />
           <Button
             title="Try again"
             onPress={() => {
@@ -73,17 +207,31 @@ export default function SharePage({ link, state, onClose }: Props) {
           <Button title="Open the queue" onPress={onClose} />
         </View>
       ) : null}
-      {progress.state === 'done' && !target ? <Button title="Done" onPress={onClose} /> : null}
+      {finished ? <Button title="Done" onPress={onClose} /> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, justifyContent: 'center', padding: 28, gap: 16 },
-  title: { fontSize: 24, fontWeight: '600', textAlign: 'center', color: PlatformColor('label') },
-  track: { height: 10, borderRadius: 5, backgroundColor: PlatformColor('systemGray5'), overflow: 'hidden' },
-  fill: { height: 10, backgroundColor: PlatformColor('systemBlue') },
-  bad: { backgroundColor: PlatformColor('systemOrange') },
-  detail: { fontSize: 15, textAlign: 'center', color: PlatformColor('secondaryLabel') },
+  root: { flex: 1, padding: 12, gap: 8 },
+  center: { flex: 1, justifyContent: 'center', padding: 28, gap: 16 },
+  heading: { fontSize: 20, fontWeight: '600' },
+  row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
+  grid: { flex: 1 },
   buttons: { gap: 8 },
+  tile: { borderRadius: 6, overflow: 'hidden', backgroundColor: '#8884' },
+  shared: { borderWidth: 3, borderColor: '#007aff' },
+  blank: { backgroundColor: '#8886' },
+  dim: { backgroundColor: '#000a' },
+  tick: { position: 'absolute', top: 6, right: 6, width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: '#fff', alignItems: 'center', justifyContent: 'center', backgroundColor: '#0006' },
+  tickOn: { backgroundColor: '#007aff' },
+  tickText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  videoMark: { position: 'absolute', left: 6, bottom: 6, backgroundColor: '#000a', borderRadius: 4, paddingHorizontal: 5 },
+  number: { position: 'absolute', right: 6, bottom: 6, backgroundColor: '#000a', borderRadius: 4, paddingHorizontal: 5 },
+  videoText: { color: '#fff', fontSize: 12 },
+  title: { fontSize: 24, fontWeight: '600', textAlign: 'center' },
+  track: { height: 10, borderRadius: 5, backgroundColor: '#8883', overflow: 'hidden' },
+  fill: { height: 10, backgroundColor: '#007aff' },
+  bad: { backgroundColor: '#ff9500' },
+  detail: { fontSize: 15, textAlign: 'center', opacity: 0.7 },
 });

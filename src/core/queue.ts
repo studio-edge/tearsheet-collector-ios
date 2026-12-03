@@ -58,8 +58,11 @@ export interface QueueEnv {
   storePath?(path: string): string;
   /** Round 8: called after every history line and every save, so a page can show the progress. */
   onChange?(): void;
+  /** Round 9: the state of the app now: 'active', 'inactive', 'background' (for the upload log). */
+  appState?(): string;
 }
 
+const HOLD_MS = 120_000;
 const KEY = 'queue.v1';
 const FEED_KEY = 'feed.since.v1';
 const SRC_KEY = 'ingested.v1';
@@ -103,6 +106,8 @@ export class Queue {
 
   /** Items that a step works on now (G4): two runs never work on one item. */
   private busyIds = new Set<string>();
+  /** Items that `create` made in this process a moment ago (the server state is known; no check before the upload). */
+  private justCreated = new Set<string>();
 
   private res(p: string): string {
     return this.env.resolvePath ? this.env.resolvePath(p) : p;
@@ -122,6 +127,11 @@ export class Queue {
       download: (u, d, h) => f.download(u, r(d), h),
       heicToJpeg: (a, b) => f.heicToJpeg(r(a), r(b)),
     };
+  }
+
+  /** A stored path as a path of this run (for a preview on the selection page). */
+  resolvePath(p: string): string {
+    return this.res(p);
   }
 
   /** For a diagnostic: does the file exist in each spelling of its path? */
@@ -180,7 +190,7 @@ export class Queue {
 
   /** Adds new items. `srcKey` (record id + attachment) makes a second add of the same share a no-op. */
   async add(
-    list: { source: QueueItem['source']; details: Details; itemSource: ItemSource; srcKey?: string; recordDir?: string; pending?: QueueItem['pending'] }[],
+    list: { source: QueueItem['source']; details: Details; itemSource: ItemSource; srcKey?: string; recordDir?: string; pending?: QueueItem['pending']; hold?: boolean }[],
   ): Promise<QueueItem[]> {
     const made: QueueItem[] = [];
     for (const l0 of list) {
@@ -202,6 +212,8 @@ export class Queue {
         nextAt: this.env.now(),
         recordDir: l.recordDir,
         linkUrl: l.source.type === 'link' ? l.source.url : undefined,
+        hold: l.hold ? true : undefined,
+        holdAt: l.hold ? this.env.now() : undefined,
       };
       this.items.push(item);
       made.push(item);
@@ -259,7 +271,7 @@ export class Queue {
   async remove(id: string): Promise<void> {
     const it = this.items.find((i) => i.id === id);
     if (!it) return;
-    if (it.phase === 'created' || it.phase === 'uploaded') {
+    if (it.phase === 'created' || it.phase === 'uploaded' || it.phase === 'sending') {
       try {
         await this.env.client()?.deleteItem(this.sid(it));
       } catch {
@@ -283,25 +295,109 @@ export class Queue {
     await this.fs.remove(dir).catch(() => undefined);
   }
 
-  /** One pass over everything that is due. Returns when nothing is due. */
-  async run(only?: (it: QueueItem) => boolean): Promise<RunSummary> {
+  /** True while the item waits for its selection page. A hold that no page has renewed for 2 minutes ends (fall-back: the old automatic path). */
+  private held(i: QueueItem): boolean {
+    return !!i.hold && this.env.now() - (i.holdAt ?? 0) < HOLD_MS;
+  }
+
+  /** The page of a share renews its holds while it is open. */
+  touchHold(match: (it: QueueItem) => boolean): void {
+    for (const i of this.items) if (i.hold && match(i)) i.holdAt = this.env.now();
+  }
+
+  private findDue(only?: (it: QueueItem) => boolean): QueueItem | undefined {
+    const now = this.env.now();
+    return this.items.find(
+      (i) =>
+        (!only || only(i)) &&
+        (i.status === 'queued' || i.status === 'retry') &&
+        i.nextAt <= now &&
+        i.phase !== 'uploaded' &&
+        i.phase !== 'sending' &&
+        !this.busyIds.has(i.id) &&
+        !this.held(i),
+    );
+  }
+
+  /** One pass over everything that is due. Returns when nothing is due. `concurrency` items run at the same time (default 1). */
+  async run(only?: (it: QueueItem) => boolean, opts: { concurrency?: number } = {}): Promise<RunSummary> {
     const summary: RunSummary = { processed: 0, failed: 0, authRequired: false };
-    for (let guard = 0; guard < 10_000; guard++) {
-      const due = this.items.find((i) => (!only || only(i)) && (i.status === 'queued' || i.status === 'retry') && i.nextAt <= this.env.now() && i.phase !== 'uploaded' && !this.busyIds.has(i.id));
-      if (!due) break;
+    const conc = Math.max(1, opts.concurrency ?? 1);
+    await this.reap();
+    const inflight = new Set<Promise<void>>();
+    for (let guard = 0; guard < 100_000; guard++) {
       if (this.authRequired) break;
-      this.busyIds.add(due.id);
-      let ok: boolean;
-      try {
-        ok = await this.step(due);
-      } finally {
-        this.busyIds.delete(due.id);
+      while (inflight.size < conc) {
+        const due = this.findDue(only);
+        if (!due) break;
+        this.busyIds.add(due.id);
+        const p: Promise<void> = this.step(due)
+          .then((ok) => {
+            summary.processed++;
+            if (!ok) summary.failed++;
+          })
+          .finally(() => {
+            this.busyIds.delete(due.id);
+            inflight.delete(p);
+          });
+        inflight.add(p);
       }
-      summary.processed++;
-      if (!ok) summary.failed++;
+      if (inflight.size === 0) break;
+      await Promise.race(inflight);
     }
+    if (inflight.size > 0) await Promise.allSettled([...inflight]);
+    await this.reap();
     summary.authRequired = this.authRequired;
     return summary;
+  }
+
+  /**
+   * Round 9: reads the finished background uploads. An item in phase `sending` was handed to an iOS background session; the
+   * result file says how it ended. A long wait with no result: ask the server.
+   */
+  async reap(): Promise<void> {
+    const client = this.env.client();
+    if (!client) return;
+    let changed = false;
+    for (const it of this.items.filter((i) => i.phase === 'sending' && !this.busyIds.has(i.id))) {
+      if (!it.meta) {
+        it.phase = 'prepared';
+        changed = true;
+        continue;
+      }
+      try {
+        const r = await client.takeUpload(it.meta);
+        if (!r) {
+          if (this.env.now() - (it.handedAt ?? 0) > 30 * 60_000) {
+            const g = await client.getItem(this.sid(it));
+            if (['ready', 'claimed', 'in-library'].includes(g.item.status)) {
+              it.phase = 'uploaded';
+              await this.applyServerState(it, g.item);
+            } else {
+              it.phase = 'created';
+              it.nextAt = this.env.now();
+            }
+            changed = true;
+          }
+          continue;
+        }
+        const end = r.finishedAt ?? this.env.now();
+        const secs = Math.max(0.001, (end - (it.handedAt ?? end)) / 1000);
+        const bytes = it.meta.size ?? 0;
+        it.phase = 'uploaded';
+        this.note(it, 'upload', 'bytes sent', {
+          bytes,
+          mbps: Math.round((bytes / 1_000_000 / secs) * 100) / 100,
+          native: JSON.stringify({ handedAt: it.handedAt, endedAt: end, appStateAtEnd: r.appState ?? null }),
+        });
+        changed = true;
+      } catch (e) {
+        it.phase = 'created';
+        await this.fail(it, e);
+        changed = true;
+      }
+    }
+    if (changed) await this.save();
   }
 
   /** Reads the "in the library since ..." feed and closes finished items. */
@@ -310,7 +406,7 @@ export class Queue {
     if (!client) return;
     const now = this.env.now();
     if (now < this.statusNextAt) return;
-    const waiting = this.items.filter((i) => i.phase === 'uploaded' && i.status !== 'done');
+    const waiting = this.items.filter((i) => (i.phase === 'uploaded' || i.phase === 'sending') && i.status !== 'done');
     if (waiting.length === 0) return;
     try {
       let since = Number((await this.env.kv.get(FEED_KEY)) ?? '0') || 0;
@@ -369,7 +465,7 @@ export class Queue {
       it.reason = 'The server no longer has this item (it was not collected in time). Try again sends it as a new item.';
     } else if (s.status === 'ready' || s.status === 'claimed') {
       // F6: after a retry on the PC the item is ready again. Also the answer to a locked PUT: the bytes are there.
-      if (it.phase === 'created' || it.phase === 'prepared') it.phase = 'uploaded';
+      if (it.phase === 'created' || it.phase === 'prepared' || it.phase === 'sending') it.phase = 'uploaded';
       if (it.phase === 'uploaded' && it.status === 'attention') {
         it.status = 'queued';
         it.reason = undefined;
@@ -512,6 +608,7 @@ export class Queue {
       const tmp = `${this.env.mediaDir}/${it.id}.download`;
       let res;
       this.note(it, 'download', 'start', { path: tmp });
+      const dlStart = this.env.now();
       try {
         res = await this.fs.download(src.url, tmp, { ...(this.env.downloadHeaders ?? {}), ...(src.headers ?? {}) });
       } catch (e) {
@@ -520,7 +617,8 @@ export class Queue {
       }
       const wrote = await this.fs.exists(tmp).catch(() => false);
       const wroteBytes = wrote ? await this.fs.size(tmp).catch(() => undefined) : undefined;
-      this.note(it, 'download', `HTTP ${res.status}, ${res.contentType ?? 'no picture type'}`, { http: res.status, bytes: wroteBytes, path: tmp, exists: wrote, native: wrote ? res.detail?.native : `${res.detail?.native ?? ''} spellings: ${await this.spellings(tmp)}` });
+      const dlSecs = Math.max(0.001, (this.env.now() - dlStart) / 1000);
+      this.note(it, 'download', `HTTP ${res.status}, ${res.contentType ?? 'no picture type'}`, { http: res.status, bytes: wroteBytes, mbps: wroteBytes ? Math.round((wroteBytes / 1_000_000 / dlSecs) * 100) / 100 : undefined, path: tmp, exists: wrote, native: wrote ? res.detail?.native : `${res.detail?.native ?? ''} spellings: ${await this.spellings(tmp)}` });
       if (res.status >= 500 || res.status === 429) throw new ItemError(`Download failed (HTTP ${res.status}).`, true, res.status === 429 ? 600_000 : undefined);
       if ([401, 403, 404, 410].includes(res.status) && src.pageUrl && !it.urlRefreshed) {
         // F7b: the CDN address has a time limit. Read the post again and take the same slide.
@@ -628,9 +726,75 @@ export class Queue {
     if (d.tags?.length) meta.tags = d.tags.slice(0, 100);
     if (d.folderId) meta.folderId = d.folderId;
     if (d.folderPath?.length) meta.folderPath = d.folderPath;
-    if (notes) meta.notes = notes;
+    // Round 9 (R6b): a single Instagram post gets the same notes line as the slides of a post (the PC writes it only for a group)
+    let allNotes = notes;
+    if (!p.group && p.pageUrl && /instagram\.com\//i.test(p.pageUrl) && (p.author || p.caption)) {
+      const line = `Instagram post ${p.pageUrl}${p.author ? ` by ${p.author}` : ''}`;
+      allNotes = [notes, line, p.caption?.trim() || undefined].filter(Boolean).join('\n\n');
+    }
+    if (allNotes) meta.notes = allNotes;
     if (typeof d.rating === 'number' && d.rating > 0) meta.rating = Math.min(5, Math.round(d.rating));
     return meta;
+  }
+
+  // ---- round 9: the selection page ----
+
+  /** The held items of a share record. */
+  private ofRecord(match: (it: QueueItem) => boolean): QueueItem[] {
+    return this.items.filter(match);
+  }
+
+  /** Resolves the held link items of a record (links become slides) without downloading anything. */
+  async resolveRecord(match: (it: QueueItem) => boolean): Promise<void> {
+    for (const it of this.ofRecord(match)) {
+      if (!it.hold || it.phase !== 'new' || it.source.type !== 'link' || this.busyIds.has(it.id)) continue;
+      this.busyIds.add(it.id);
+      try {
+        await this.stepNew(it);
+        await this.save();
+      } catch (e) {
+        await this.fail(it, e);
+        await this.save();
+      } finally {
+        this.busyIds.delete(it.id);
+      }
+    }
+  }
+
+  /**
+   * Save on the selection page: the unticked items go away, the ticked ones get the details and are released.
+   * K of M slides: the group that goes to the server has count K and index 1..K in slide order (the PC does not wait for
+   * slides that never come); the name keeps the real slide number, and a note says "Slide a of M".
+   */
+  async applySelection(match: (it: QueueItem) => boolean, selectedIds: string[], details: Details): Promise<QueueItem[]> {
+    const mine = this.ofRecord(match);
+    const chosen = new Set(selectedIds);
+    const keep = mine.filter((i) => chosen.has(i.id)).sort((a, b) => (a.pending?.slideNo ?? 0) - (b.pending?.slideNo ?? 0));
+    const drop = mine.filter((i) => !chosen.has(i.id));
+    this.items = this.items.filter((i) => !drop.includes(i));
+    const total = Math.max(0, ...keep.map((i) => i.pending?.slideCount ?? 0), ...drop.map((i) => i.pending?.slideCount ?? 0));
+    const groupKey = keep.find((i) => i.pending?.group)?.pending?.group?.key;
+    keep.forEach((it, n) => {
+      const slideNo = it.pending?.slideNo;
+      let notes = details.notes;
+      if (slideNo && total > keep.length) notes = joinNotes(notes, `Slide ${slideNo} of ${total}`);
+      it.details = { ...details, notes };
+      if (it.pending && groupKey) {
+        it.pending = { ...it.pending, group: keep.length > 1 ? { key: groupKey, index: n + 1, count: keep.length } : undefined };
+      }
+      it.hold = false;
+      it.holdAt = undefined;
+      it.nextAt = this.env.now();
+    });
+    const dirs = new Set(drop.map((i) => i.recordDir).filter((d): d is string => !!d));
+    for (const d of dirs) if (!this.items.some((i) => i.recordDir === d)) await this.fs.remove(d).catch(() => undefined);
+    await this.save();
+    return keep;
+  }
+
+  /** Cancel on the selection page: everything of the record goes, the record folder too. */
+  async dropRecord(match: (it: QueueItem) => boolean): Promise<void> {
+    await this.applySelection(match, [], {});
   }
 
   /** A link: resolve to media (becomes 1..N remote items), or keep it as a bookmark. */
@@ -665,6 +829,9 @@ export class Queue {
       return;
     }
     const count = r.slides.length;
+    // the slide the person shared from (Instagram: ?img_index=4, counts from 1)
+    const idx = /[?&]img_index=(\d+)/.exec(url);
+    const sharedIndex = idx ? Number(idx[1]) : undefined;
     const groupKey = r.code ? `ig:${r.code}` : `web:${hashText(r.pageUrl)}`;
     const makeGroup = (index: number): GroupInfo | undefined => (count > 1 ? { key: groupKey, index, count } : undefined);
     const pendingFor = (index: number, slide: (typeof r.slides)[number]) => {
@@ -680,6 +847,11 @@ export class Queue {
         name,
         sourceUrl: slide.url,
         kind: slide.kind as ItemKind,
+        cover: slide.cover,
+        duration: slide.duration,
+        slideNo: index,
+        slideCount: count,
+        sharedIndex,
       };
     };
     // This item becomes slide 1; the other slides are new items next to it.
@@ -701,6 +873,8 @@ export class Queue {
         retries: 0,
         nextAt: this.env.now(),
         recordDir: it.recordDir,
+        hold: it.hold,
+        holdAt: it.holdAt,
       });
     }
     // stays phase 'new': the next step downloads slide 1
@@ -721,6 +895,7 @@ export class Queue {
     if (!it.meta) throw new ItemError('Internal error: no item data.', false);
     const r = await client.createItem(it.meta);
     this.note(it, 'create', `server says ${r.item.status}, upload ${r.upload.mode}`);
+    this.justCreated.add(it.id);
     it.upload = r.upload;
     if (r.item.status === 'in-library') {
       await this.applyServerState(it, r.item);
@@ -748,7 +923,10 @@ export class Queue {
       throw new ItemError('The local copy is missing, so the file cannot be sent.', false);
     }
     // F11: a stored event of an earlier upload may arrive late. If the server has the bytes, do not send them again.
+    // Round 9: not for an item that was created a moment ago (the check costs one round trip per file).
+    const fresh = this.justCreated.delete(it.id);
     try {
+      if (fresh) throw new ApiError(0, 'SKIP', 'fresh');
       const g = await client.getItem(this.sid(it));
       if (['ready', 'claimed', 'in-library'].includes(g.item.status)) {
         it.phase = 'uploaded';
@@ -757,6 +935,15 @@ export class Queue {
       }
     } catch (e) {
       if (e instanceof ApiError && e.authFailed) throw e;
+    }
+    if (client.canHandOff(it.meta)) {
+      // Round 9: hand the bytes to an iOS background session and go on. iOS sends them (the app may be in the background);
+      // `reap` reads the result later. The server makes the item `ready` itself when the bytes are complete (P10).
+      await client.beginUpload(it.meta, this.res(it.localPath));
+      it.phase = 'sending';
+      it.handedAt = this.env.now();
+      this.note(it, 'upload', 'handed to iOS', { bytes: it.meta.size, native: JSON.stringify({ appState: this.env.appState?.() ?? null }) });
+      return;
     }
     await this.fs.mkdirs(this.env.scratchDir);
     const info = it.upload as UploadInfo | undefined;
@@ -771,7 +958,7 @@ export class Queue {
       if (i.status === 'done') c.done++;
       else if (i.status === 'attention') c.attention++;
       else if (i.status === 'retry') c.retry++;
-      else if (i.phase === 'uploaded') c.waiting++;
+      else if (i.phase === 'uploaded' || i.phase === 'sending') c.waiting++;
       else c.queued++;
     }
     return c;

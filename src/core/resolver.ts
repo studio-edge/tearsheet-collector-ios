@@ -7,6 +7,9 @@ export interface ResolvedSlide {
   kind: 'image' | 'video';
   /** A video slide whose video address was not given: only the cover picture. */
   coverOnly?: boolean;
+  /** Round 9: the cover picture of a video slide (the preview on the selection page) and its length in seconds. */
+  cover?: string;
+  duration?: number;
 }
 
 export interface Resolved {
@@ -32,7 +35,7 @@ function toSlides(list: Slide[] | undefined, pictures: string[], videos: string[
   const source: Slide[] = list ?? pictures.map((p) => ({ picture: p }));
   const isVideoPost = (kind ?? '').toLowerCase().includes('video');
   for (const s of source) {
-    if (s.video) slides.push({ url: s.video, kind: 'video' });
+    if (s.video) slides.push({ url: s.video, kind: 'video', cover: s.picture, duration: s.duration });
     else if (s.picture) slides.push({ url: s.picture, kind: 'image', coverOnly: isVideoPost && source.length === 1 ? true : undefined });
   }
   if (!list && videos.length && slides.length === 0) for (const v of videos) slides.push({ url: v, kind: 'video' });

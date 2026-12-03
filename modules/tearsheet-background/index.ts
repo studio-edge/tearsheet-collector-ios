@@ -17,6 +17,12 @@ export interface TearsheetBackgroundNative {
   sliceFile(source: string, offset: number, length: number, dest: string): Promise<void>;
   groupReport(): Promise<string>;
   releaseBackground(): Promise<void>;
+  /** Round 9 */
+  beginBackgroundTask(name: string): Promise<number>;
+  endBackgroundTask(id: number): Promise<void>;
+  log(text: string): Promise<void>;
+  returnToApp(bundleId: string, method: string): Promise<string>;
+  returnProbe(): Promise<string>;
   info(): { groupId: string; groupPath: string; identifier: string };
   addListener(name: 'onResult', cb: (e: { json: string }) => void): { remove(): void };
 }

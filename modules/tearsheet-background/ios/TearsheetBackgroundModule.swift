@@ -1,4 +1,5 @@
 import ExpoModulesCore
+import UIKit
 
 public final class TearsheetBackgroundModule: Module {
     public func definition() -> ModuleDefinition {
@@ -59,6 +60,38 @@ public final class TearsheetBackgroundModule: Module {
             try? await Task.sleep(nanoseconds: 1_200_000_000)
             let data = (try? JSONSerialization.data(withJSONObject: BgAppGroup.report(), options: [.prettyPrinted, .sortedKeys])) ?? Data()
             return String(data: data, encoding: .utf8) ?? "{}"
+        }
+
+        // Round 9: more run time after the app went back to the source app (about 30 s), for the work that must end first.
+        AsyncFunction("beginBackgroundTask") { (name: String) -> Int in
+            final class Box { var id = UIBackgroundTaskIdentifier.invalid }
+            let box = Box()
+            DispatchQueue.main.sync {
+                box.id = UIApplication.shared.beginBackgroundTask(withName: name) {
+                    BgAppGroup.appendKickLog("background task expired: " + name)
+                    UIApplication.shared.endBackgroundTask(box.id)
+                }
+            }
+            BgAppGroup.appendKickLog("background task started: " + name + ", id " + String(box.id.rawValue))
+            return box.id.rawValue
+        }
+
+        AsyncFunction("endBackgroundTask") { (id: Int) in
+            DispatchQueue.main.async {
+                UIApplication.shared.endBackgroundTask(UIBackgroundTaskIdentifier(rawValue: id))
+            }
+        }
+
+        AsyncFunction("log") { (text: String) in
+            BgAppGroup.appendKickLog(text)
+        }
+
+        // Round 9: "back to the source app". Unofficial calls, each guarded by responds(to:). Returns what happened, as text.
+        AsyncFunction("returnToApp") { (bundleId: String, method: String) -> String in
+            ReturnToApp.run(bundleId, method: method)
+        }
+        AsyncFunction("returnProbe") { () -> String in
+            ReturnToApp.probe()
         }
 
         AsyncFunction("releaseBackground") { () in

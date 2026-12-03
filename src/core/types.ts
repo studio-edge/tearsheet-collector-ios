@@ -85,6 +85,7 @@ export type Phase =
   | 'new' // nothing done yet (link not resolved, or local file not measured)
   | 'prepared' // local file exists, sha256 known, meta complete
   | 'created' // server knows the item (P5 done)
+  | 'sending' // round 9: the bytes are handed to an iOS background session; iOS sends them, also when the app is not in front
   | 'uploaded' // bytes complete on the server, waiting for the desktop
   | 'done'; // in-library
 
@@ -106,6 +107,8 @@ export interface HistoryLine {
   exists?: boolean;
   /** The result JSON of the native module, as text. */
   native?: string;
+  /** Round 9: speed of a download or an upload in MB/s (bytes / seconds of this step). */
+  mbps?: number;
   error?: string;
 }
 
@@ -126,7 +129,21 @@ export interface QueueItem {
   meta?: ItemMeta;
   upload?: UploadInfo;
   /** Slide info from a resolved Instagram post. */
-  pending?: { group?: GroupInfo; author?: string; caption?: string; pageUrl?: string; name?: string; kind?: ItemKind; sourceUrl?: string };
+  pending?: {
+    group?: GroupInfo;
+    author?: string;
+    caption?: string;
+    pageUrl?: string;
+    name?: string;
+    kind?: ItemKind;
+    sourceUrl?: string;
+    /** Round 9: preview address (cover of a video), length in seconds, the real slide number and count of the post, the slide he shared from. */
+    cover?: string;
+    duration?: number;
+    slideNo?: number;
+    slideCount?: number;
+    sharedIndex?: number;
+  };
   retries: number;
   /** The server dropped the item (expired or deleted): "Try again" makes a new server id. */
   gone?: boolean;
@@ -140,6 +157,11 @@ export interface QueueItem {
   libraryName?: string | null;
   /** The share record folder to remove after `done`. */
   recordDir?: string;
+  /** Round 9: waits for the selection page of its share (the queue does not run it). Released at once by Save, or after 2 minutes without a page. */
+  hold?: boolean;
+  holdAt?: number;
+  /** Round 9: when the upload was handed to iOS. */
+  handedAt?: number;
 }
 
 export interface Pairing {
@@ -167,6 +189,13 @@ export interface Settings {
   importMode: 'details' | 'auto';
   /** Look for links on the clipboard when the Import Center opens (J25, default off). */
   checkClipboard: boolean;
+  /** Round 9: "Save without asking" (default off). On = a share goes through at once, without the selection page. */
+  saveWithoutAsking: boolean;
+  /** Round 9: how many files of one share download at the same time (measured; default 4). */
+  shareParallel?: number;
+  /** Round 9: the folder of the last selection page (remembered). */
+  lastFolderId: string | null;
+  lastFolderPath: string[] | null;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -180,6 +209,9 @@ export const DEFAULT_SETTINGS: Settings = {
   gridColumns: 3,
   importMode: 'details',
   checkClipboard: false,
+  saveWithoutAsking: false,
+  lastFolderId: null,
+  lastFolderPath: null,
 };
 
 export interface CatalogFolder {

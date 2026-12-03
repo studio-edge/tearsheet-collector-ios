@@ -34,6 +34,29 @@ final class TSBackground: NSObject, URLSessionDownloadDelegate, URLSessionDataDe
     private var finished = Set<String>()
     private var jsReady = false
     private var bornAt: [String: Date] = [:]
+    private var stateName = "unknown"
+
+    /// Round 9: the state of the app as text, kept by the app delegate (readable from any queue).
+    var appStateName: String {
+        lock.lock()
+        defer { lock.unlock() }
+        return stateName
+    }
+
+    func setAppState(_ name: String) {
+        lock.lock()
+        stateName = name
+        lock.unlock()
+    }
+
+    /// Round 9: short text of an upload key (the item id), for the log.
+    private func shortKey(_ key: String) -> String {
+        if let r = key.range(of: "/items/") {
+            let rest = key[r.upperBound...]
+            return String(rest.prefix(8))
+        }
+        return String(key.suffix(8))
+    }
 
     // MARK: folders
 
@@ -161,6 +184,7 @@ final class TSBackground: NSObject, URLSessionDownloadDelegate, URLSessionDataDe
         var req = URLRequest(url: remote)
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
         if kind == "upload" {
+            BgAppGroup.appendKickLog("upload handed to iOS: item \(shortKey(key)), app state \(appStateName)")
             let file = Self.fileURL(path)
             guard FileManager.default.fileExists(atPath: file.path) else { throw TSBgError.missingFile(path) }
             req.httpMethod = "PUT"
@@ -319,7 +343,11 @@ final class TSBackground: NSObject, URLSessionDownloadDelegate, URLSessionDataDe
             "kind": isDownload ? "download" : "upload",
             "status": http?.statusCode ?? 0,
             "finishedAt": Int64(Date().timeIntervalSince1970 * 1000),
+            "appState": appStateName,
         ]
+        if !isDownload {
+            BgAppGroup.appendKickLog("upload ended: item \(shortKey(key)), HTTP \(http?.statusCode ?? 0), app state \(appStateName)")
+        }
         if let ct = http?.value(forHTTPHeaderField: "Content-Type") { r["contentType"] = ct }
         if let ra = http?.value(forHTTPHeaderField: "Retry-After") { r["retryAfter"] = ra }
         if let body = body, let text = String(data: body, encoding: .utf8) { r["body"] = text }

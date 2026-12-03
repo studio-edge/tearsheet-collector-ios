@@ -1,5 +1,5 @@
 // Round 8: the share page logic.
-import { itemFraction, itemsOfRecord, parseShareLink, returnUrl, shareProgress } from '../src/core/shareflow';
+import { itemFraction, itemsOfRecord, parseShareLink, shareProgress } from '../src/core/shareflow';
 import type { QueueItem } from '../src/core/types';
 
 const item = (over: Partial<QueueItem>): QueueItem =>
@@ -17,11 +17,6 @@ describe('share link', () => {
     expect(parseShareLink('tearsheetcollector://share?id=../../etc/passwd')).toBeNull();
     expect(parseShareLink('tearsheetcollector://share?id=')).toBeNull();
     expect(parseShareLink('tearsheetcollector://pair?id=20261202-155500-D57B9011')).toBeNull();
-  });
-  it('knows where to go back to', () => {
-    expect(returnUrl('instagram')).toBe('instagram://app');
-    expect(returnUrl('photos')).toBe('photos-redirect://');
-    expect(returnUrl('other')).toBeNull();
   });
 });
 
@@ -44,14 +39,24 @@ describe('share progress', () => {
     const p = shareProgress(slides, id, 'instagram', true);
     expect(p.state).toBe('working');
     expect(p.count).toBe(3);
-    expect(p.fraction).toBeGreaterThan(0.4);
-    expect(p.fraction).toBeLessThan(0.7);
-    expect(p.detail).toMatch(/3 items/);
+    expect(p.fraction).toBeGreaterThan(0.3);
+    expect(p.fraction).toBeLessThan(0.6);
+    expect(p.detail).toMatch(/1 of 3 on the phone/);
   });
+  it('files on the phone, upload still running: the page says what is true (never "Sent" before the bytes are sent)', () => {
+    const p = shareProgress([item({ phase: 'sending' }), item({ id: 'y', phase: 'prepared' })], id, 'instagram', true);
+    expect(p.state).toBe('done');
+    expect(p.onPhone).toBe(true);
+    expect(p.title).toBe('Saved on the phone');
+    expect(p.detail).toMatch(/runs in the background/);
+    expect(p.title + p.detail).not.toMatch(/Sent to your PC/);
+  });
+
   it('all uploaded = done', () => {
     const p = shareProgress([item({ phase: 'uploaded' }), item({ id: 'y', phase: 'done', status: 'done' })], id, 'photos', true);
     expect(p.state).toBe('done');
     expect(p.fraction).toBe(1);
+    expect(p.title).toBe('Sent to your PC');
   });
   it('a withheld reel stays on the page with its reason', () => {
     const p = shareProgress([item({ status: 'attention', reason: 'Instagram does not give this video without a sign-in.' })], id, 'instagram', true);
