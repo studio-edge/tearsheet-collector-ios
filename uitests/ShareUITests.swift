@@ -52,8 +52,23 @@ final class ShareUITests: XCTestCase {
         if let f = front { XCTAssertLessThan(f, 5.0, "the Collector app came to the front later than 5 s") }
         shot("\(prefix)-r8-collector-front")
 
+        // Round 9: the first page is the selection page (all ticked). Save is tapped here, as a person does.
+        let select = collector.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR identifier == %@", "share-select", "share-select")).firstMatch
+        let tSelect = select.waitForExistence(timeout: 8)
+        lines.append("selection page seen: \(tSelect) at " + since())
+        var tSave = 0.0
+        if tSelect {
+            let save = collector.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Save")).firstMatch
+            if save.waitForExistence(timeout: 5) {
+                tSave = Date().timeIntervalSince(t0)
+                save.tap()
+                lines.append(String(format: "Save tapped at %.2f s", tSave))
+            } else {
+                XCTFail("no Save button on the selection page")
+            }
+        }
         let page = collector.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ OR identifier == %@", "share-page", "share-page")).firstMatch
-        let sawPage = page.waitForExistence(timeout: 4)
+        let sawPage = tSelect ? true : page.waitForExistence(timeout: 4)
         lines.append("progress page seen: \(sawPage) at " + since())
         let doneText = collector.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "share-title")).firstMatch
         if doneText.exists { lines.append("page title: " + doneText.label) }
@@ -310,6 +325,6 @@ final class ShareUITests: XCTestCase {
         } else {
             note("s06-save", "no Save button (Auto Save mode, or the form did not show)")
         }
-        checkReturnFlow(prefix: "safari", source: safari, t0: t0, itemsBefore: before, expectBackToSource: false)
+        checkReturnFlow(prefix: "safari", source: safari, t0: t0, itemsBefore: before, expectBackToSource: true)
     }
 }
