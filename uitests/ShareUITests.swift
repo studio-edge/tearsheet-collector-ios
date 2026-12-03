@@ -191,9 +191,11 @@ final class ShareUITests: XCTestCase {
         XCTAssertEqual(afterWait, expected, "the server has the wrong number of items")
         if let st = mockStats(), let last = st.putsAt.last { lastPutAt = last / 1000 - start }
         if let lp = lastPutAt, let b = back { lines.append(String(format: "last upload (PUT) at the server: %.2f s = %.2f s after the return", lp, lp - b)) }
-        let stillFront = collector.wait(for: .runningForeground, timeout: 0.5)
-        lines.append("Collector in front at the end: \(stillFront) (must be false: Photos is in front)")
-        XCTAssertFalse(stillFront, "the Collector app is still in front")
+        // XCUIApplication.state is cached and gave "true" while the screenshot shows Photos in front (run 47070523934): informational only.
+        // The proof that the bytes were sent while the app was not in front is the app state in kick.log at "upload ended" (script).
+        let photosFront = photos.wait(for: .runningForeground, timeout: 0.5)
+        lines.append("Photos in front at the end: \(photosFront)")
+        XCTAssertTrue(photosFront, "the source app is not in front at the end")
         shot("select-\(mode)-\(set)-end")
         note("select-\(mode)-\(set)-timing", lines.joined(separator: "\n"))
     }

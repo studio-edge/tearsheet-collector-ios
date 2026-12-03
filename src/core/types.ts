@@ -193,6 +193,8 @@ export interface Settings {
   saveWithoutAsking: boolean;
   /** Round 9: how many files of one share download at the same time (measured; default 4). */
   shareParallel?: number;
+  /** Round 9: test switch: downloads always use the iOS background session (default: foreground while the app is in front). */
+  forceBackgroundDownload?: boolean;
   /** Round 9: the folder of the last selection page (remembered). */
   lastFolderId: string | null;
   lastFolderPath: string[] | null;

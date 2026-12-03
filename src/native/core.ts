@@ -18,7 +18,7 @@ import { nativeBackground } from '../../modules/tearsheet-background';
 import { groupDirectory } from './group';
 import { resolveStoredPath, storePath } from './paths';
 import { makeThumb } from './thumbs';
-import { setLegacyMove, FileKV, nativeFiles, nativeUploader } from './adapters';
+import { setForceBackgroundDownload, setLegacyMove, FileKV, nativeFiles, nativeUploader } from './adapters';
 
 const TOKEN_KEY = 'tearsheet.phoneToken';
 
@@ -161,6 +161,7 @@ export class AppCore {
     await this.queue.load();
     this.loaded = true;
     setLegacyMove(this.settings.legacyMove);
+    setForceBackgroundDownload(!!this.settings.forceBackgroundDownload);
     // Round 8: these three writes are not needed to show the share page: they run beside it.
     void (async () => {
       await this.writeGroupSettings().catch(() => undefined);

@@ -20,7 +20,7 @@ run_case() { # mode set page
     xcrun simctl launch "$UDID" "$BUNDLE" > /dev/null 2>&1 || true
     sleep 8
   fi
-  SEED_TESTHOST="$MOCK" SEED_INTERACTIVE=1 SEED_LINK="https://www.instagram.com/p/$page/" node scripts/seed-sim-record.mjs "$GROUP" "$id" >> out/seed.log 2>&1
+  SEED_SETTINGS="{\"forceBackgroundDownload\":${FORCEBG:-false}}" SEED_TESTHOST="$MOCK" SEED_INTERACTIVE=1 SEED_LINK="https://www.instagram.com/p/$page/" node scripts/seed-sim-record.mjs "$GROUP" "$id" >> out/seed.log 2>&1
   xcrun simctl launch "$UDID" com.apple.mobileslideshow > /dev/null 2>&1 || true
   sleep 3
   xcodebuild test -workspace "$WS" -scheme "$SCHEME" -configuration Release -sdk iphonesimulator \
@@ -41,9 +41,10 @@ run_case() { # mode set page
 run_case cold car5 CAR5
 run_case warm car5 CAR5
 run_case cold big8 BIG8
-run_case warm med2 MED2
+FORCEBG=true run_case cold big8bg BIG8
 cp "$GROUP/state/queue.v1.json" out/uitest/queue-after-select.json 2>/dev/null || true
 cp "$OUT"/select-* out/uitest/ 2>/dev/null || true
 cp "$OUT"/*.png out/uitest/ 2>/dev/null || true
 cp "$GROUP/bg/kick.log" out/uitest/kick-after-select.log 2>/dev/null || true
+grep "upload ended" "$GROUP/bg/kick.log" 2>/dev/null | sed -E 's/.*app state //' | sort | uniq -c > out/uitest/upload-end-app-states.txt || true
 exit 0

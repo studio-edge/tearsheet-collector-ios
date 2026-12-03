@@ -1,5 +1,6 @@
 // Phone adapters for the ports of src/core (native modules: runs on the phone only).
 import { Directory, File, FileMode, Paths, UploadType } from 'expo-file-system';
+import { AppState } from 'react-native';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 
 import { nativeBackground, nativePort } from '../../modules/tearsheet-background';
@@ -13,6 +14,17 @@ import { BgTransfers, makeBgUploader, TransferError } from '../core/transfer';
 export const bgTransfers: BgTransfers | null = nativePort
   ? new BgTransfers({ port: nativePort, sleep: (ms) => new Promise<void>((r) => setTimeout(r, ms)) })
   : null;
+
+/**
+ * Round 9 (R6d): with the app in front, a download uses the normal foreground session (the share page is in front while the files
+ * come). In the simulator the iOS background session gave 2.3 MB/s for an 8 MB file where the upload gave 34 MB/s (measured, run
+ * 47070523934). When the app is not in front, the background session is used (it goes on without the app). Setting
+ * forceBackgroundDownload = the old way (a test switch for the comparison).
+ */
+let forceBackgroundDownload = false;
+export function setForceBackgroundDownload(v: boolean) {
+  forceBackgroundDownload = v;
+}
 
 /** Test only (settings.legacyMove): use the JavaScript File.move for moves. */
 let legacyMove = false;
@@ -122,7 +134,8 @@ export const nativeFiles: QueueFiles & PartFiles = {
     const target = fileOf(dest);
     let status = 200;
     let native: string | undefined;
-    if (bgTransfers) {
+    const foreground = !forceBackgroundDownload && AppState.currentState === 'active';
+    if (bgTransfers && !foreground) {
       // Background session: the download goes on when the app is suspended or ended, and a second call
       // for the same target attaches to the running task (no double download). The target is not deleted first.
       let r;
@@ -137,6 +150,7 @@ export const nativeFiles: QueueFiles & PartFiles = {
       if (status < 200 || status >= 300) return { status, contentType: null, detail: { native } };
     } else {
       if (target.exists) target.delete();
+      native = JSON.stringify({ mode: 'foreground' });
       try {
         await File.downloadFileAsync(url, target, { headers, idempotent: true });
       } catch (e) {
