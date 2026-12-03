@@ -29,7 +29,7 @@ run_case() { # mode set page
     CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" \
     > "out/uitest/select-$mode-$set.log" 2>&1 &
   local pid=$!
-  for _ in $(seq 1 600); do [ -f "$OUT/ready" ] && break; sleep 1; done
+  for _ in $(seq 1 420); do [ -f "$OUT/ready" ] && break; kill -0 "$pid" 2>/dev/null || break; sleep 1; done
   # the test is ready: Photos is in front; start the clock and open the link
   perl -MTime::HiRes=time -e 'printf "%.3f", time' > "$OUT/go"
   xcrun simctl openurl "$UDID" "tearsheetcollector://share?id=$id&src=photos&host=com.apple.mobileslideshow" > "out/uitest/select-$mode-$set-openurl.txt" 2>&1 || true
@@ -41,6 +41,8 @@ run_case() { # mode set page
 run_case cold car5 CAR5
 run_case warm car5 CAR5
 run_case cold big8 BIG8
+run_case warm med2 MED2
+cp "$GROUP/state/queue.v1.json" out/uitest/queue-after-select.json 2>/dev/null || true
 cp "$OUT"/select-* out/uitest/ 2>/dev/null || true
 cp "$OUT"/*.png out/uitest/ 2>/dev/null || true
 cp "$GROUP/bg/kick.log" out/uitest/kick-after-select.log 2>/dev/null || true

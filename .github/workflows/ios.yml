@@ -132,6 +132,7 @@ jobs:
       - name: Share sheet in the simulator, one try with XCUITest and Photos (only with [uitest] in the commit message)
         if: always() && (contains(github.event.head_commit.message, '[uitest]') || github.event.inputs.uitest == 'true' || github.event.inputs.only_uitest == 'true')
         continue-on-error: true
+        timeout-minutes: 50
         run: bash scripts/ci-share-uitest.sh
       - name: Upload simulator app, screens and logs
         if: always()

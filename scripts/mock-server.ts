@@ -27,6 +27,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 /** A valid PNG whose bytes differ for each name (extra bytes after the picture). */
 const pic = (name: string) => Buffer.concat([PNG, Buffer.from(`\n#${name}`)]);
 const BIG8 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypmp42'), Buffer.alloc(16), Buffer.alloc(8_000_000, 5)]);
+const MED2 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypmp42'), Buffer.alloc(16), Buffer.alloc(2_200_000, 4)]);
 const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypmp42'), Buffer.alloc(16), Buffer.alloc(300_000, 9)]);
 
 const sidecar = (names: string[]) => ({
@@ -46,6 +47,7 @@ const PAGES: Record<string, string> = {
   SINGLE1: single('single1'),
   CAR5: embed(sidecar(['c1', 'c2', 'c3', 'c4', 'c5'])),
   VID302: embed({ __typename: 'GraphVideo', shortcode: 'VID302', display_url: `${base}/pic/cover.png`, video_url: `${base}/vid/redirect`, owner: { username: 'example_reels' } }),
+  MED2: embed({ __typename: 'GraphVideo', shortcode: 'MED2', display_url: `${base}/pic/cover.png`, video_url: `${base}/vid/med2.mp4`, owner: { username: 'example_reels' } }),
   BIG8: embed({ __typename: 'GraphVideo', shortcode: 'BIG8', display_url: `${base}/pic/cover.png`, video_url: `${base}/vid/big8.mp4`, owner: { username: 'example_reels' } }),
   GATED1: embed({ __typename: 'GraphVideo', shortcode: 'GATED1', display_url: `${base}/pic/cover.png`, owner: { username: 'example_reels' } }),
   FLAKY1: single('flaky'),
@@ -120,6 +122,11 @@ createServer(async (req, res) => {
     hit('vid:clip');
     res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': String(MP4.length) });
     return res.end(MP4);
+  }
+  if (req.method === 'GET' && path === '/vid/med2.mp4') {
+    hit('vid:med2');
+    res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': String(MED2.length) });
+    return res.end(MED2);
   }
   if (req.method === 'GET' && path === '/vid/big8.mp4') {
     hit('vid:big8');
