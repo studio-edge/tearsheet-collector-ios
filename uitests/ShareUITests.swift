@@ -23,15 +23,15 @@ final class ShareUITests: XCTestCase {
     // the mock server must get the item, and (Photos) the source app must be in front again. All times are measured.
     let collectorId = "net.studioedge.tearsheet.collector"
 
-    func mockStats() -> (items: Int, posts: [Double])? {
+    func mockStats() -> (items: Int, posts: [Double], putsAt: [Double])? {
         guard let url = URL(string: "http://127.0.0.1:47999/__stats") else { return nil }
-        var result: (Int, [Double])?
+        var result: (Int, [Double], [Double])?
         let sem = DispatchSemaphore(value: 0)
         URLSession.shared.dataTask(with: url) { data, _, _ in
             if let data = data, let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                 let items = (obj["items"] as? [Any])?.count ?? 0
                 let posts = (obj["posts"] as? [Double]) ?? []
-                result = (items, posts)
+                result = (items, posts, (obj["putsAt"] as? [Double]) ?? [])
             }
             sem.signal()
         }.resume()
@@ -84,6 +84,89 @@ final class ShareUITests: XCTestCase {
         }
         shot("\(prefix)-r8-end")
         note("\(prefix)-r8-timing", lines.joined(separator: "\n"))
+    }
+
+    // ---- Round 9: the selection page. The script (ci-select-flow.sh) seeds a record, starts Photos, then writes /tmp/uitest-out/go
+    // (the time t0, seconds) and opens the deep link. The test unticks slides, taps Save and measures. Mode and set come from files.
+    func fileText(_ name: String) -> String {
+        ((try? String(contentsOfFile: "\(outDir)/\(name)", encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func testSelectionFlow() throws {
+        let mode = fileText("select-mode.txt").isEmpty ? "cold" : fileText("select-mode.txt")
+        let set = fileText("select-set.txt").isEmpty ? "car5" : fileText("select-set.txt")
+        let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
+        let collector = XCUIApplication(bundleIdentifier: collectorId)
+        let before = mockStats()?.items ?? 0
+        try? "ready".write(toFile: "\(outDir)/ready", atomically: true, encoding: .utf8)
+        var t0: Double?
+        for _ in 0..<600 {
+            if let v = Double(fileText("go")) { t0 = v; break }
+            usleep(100_000)
+        }
+        guard let start = t0 else { XCTFail("no go file"); return }
+        func since() -> Double { Date().timeIntervalSince1970 - start }
+        var lines = ["ios \(UIDevice.current.systemVersion)", "mode \(mode), set \(set)"]
+
+        let inFront = collector.wait(for: .runningForeground, timeout: 20)
+        lines.append("link to Collector in front: " + (inFront ? String(format: "%.2f s", since()) : "NO"))
+        XCTAssertTrue(inFront, "the Collector app did not come to the front")
+        let page = collector.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR identifier == %@", "share-select", "share-select")).firstMatch
+        let sawPage = page.waitForExistence(timeout: 15)
+        lines.append("selection page visible: " + (sawPage ? String(format: "%.2f s", since()) : "NO"))
+        XCTAssertTrue(sawPage, "no selection page")
+        shot("select-\(mode)-\(set)-page")
+        note("select-\(mode)-\(set)-tree", collector.debugDescription)
+
+        var expected = 1
+        if set == "car5" {
+            for n in [2, 4] {
+                let tick = collector.buttons["slide-tick-\(n)"]
+                if tick.waitForExistence(timeout: 5) { tick.tap() } else { XCTFail("no tile \(n)") }
+            }
+            expected = 3
+            let counter = collector.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "selected-count 3 of 5")).firstMatch
+            XCTAssertTrue(counter.waitForExistence(timeout: 5), "the counter does not say 3 of 5")
+            shot("select-\(mode)-\(set)-unticked")
+        }
+        let save = collector.buttons["Save \(expected)"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5), "no Save button")
+        let tSaveTap = since()
+        save.tap()
+        lines.append(String(format: "Save tapped at %.2f s", tSaveTap))
+
+        var back: Double?
+        if photos.wait(for: .runningForeground, timeout: 40) { back = since() }
+        lines.append("source app in front again: " + (back.map { String(format: "%.2f s (Save to back %.2f s)", $0, $0 - tSaveTap) } ?? "NO"))
+        XCTAssertNotNil(back, "the source app was not in front again")
+
+        var serverAt: Double?
+        var lastPutAt: Double?
+        let deadline = Date().addingTimeInterval(60)
+        var finalCount = 0
+        while Date() < deadline {
+            if let st = mockStats() {
+                finalCount = st.items - before
+                if finalCount >= expected {
+                    serverAt = since()
+                    break
+                }
+            }
+            usleep(150_000)
+        }
+        lines.append("server items now: \(finalCount) of \(expected) expected" + (serverAt.map { String(format: " (all at %.2f s)", $0) } ?? " (NOT complete in 60 s)"))
+        XCTAssertNotNil(serverAt, "the mock server did not get all ticked items")
+        sleep(3)
+        let afterWait = (mockStats()?.items ?? 0) - before
+        lines.append("server items 3 s later: \(afterWait) (must stay \(expected): no unticked slide is sent)")
+        XCTAssertEqual(afterWait, expected, "the server has the wrong number of items")
+        if let st = mockStats(), let last = st.putsAt.last { lastPutAt = last / 1000 - start }
+        if let lp = lastPutAt, let b = back { lines.append(String(format: "last upload (PUT) at the server: %.2f s = %.2f s after the return", lp, lp - b)) }
+        let stillFront = collector.wait(for: .runningForeground, timeout: 0.5)
+        lines.append("Collector in front at the end: \(stillFront) (must be false: Photos is in front)")
+        XCTAssertFalse(stillFront, "the Collector app is still in front")
+        shot("select-\(mode)-\(set)-end")
+        note("select-\(mode)-\(set)-timing", lines.joined(separator: "\n"))
     }
 
     func testShareFromPhotos() throws {

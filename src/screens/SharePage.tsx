@@ -1,7 +1,7 @@
 // Round 8 and 9: the page that opens after a share. Selection (what to take, folder, tags), then the progress
 // ("Downloading from Instagram"), then back to the source app as soon as the files are on the phone. The upload runs on.
 import { Image } from 'expo-image';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, FlatList, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { itemsOfRecord, saveButtonText, selectionText, shareProgress, slideRows, sourceName, toggled, durationText, type ShareLink, type SlideRow } from '../core/shareflow';
@@ -31,14 +31,13 @@ export default function SharePage({ link, state, onClose }: Props) {
   const [returned, setReturned] = useState<string | null | 'none'>('none');
   const [returning, setReturning] = useState(false);
   const progress = shareProgress(state.items, link.id, link.src, !!state.paired);
-  const rows = useMemo(() => slideRows(state.items, link.id), [state.items, link.id]);
+  // not memoised: the queue changes its items in place (the array keeps its identity)
+  const rows = slideRows(state.items, link.id);
   const { width } = useWindowDimensions();
   const tile = Math.floor((width - 24 - GAP * (COLUMNS - 1)) / COLUMNS);
   const name = sourceName(link.src, link.host);
-  const sourceLink = useMemo(() => {
-    const first = itemsOfRecord(state.items, link.id)[0];
-    return first?.linkUrl ?? first?.pending?.pageUrl ?? null;
-  }, [state.items, link.id]);
+  const firstItem = itemsOfRecord(state.items, link.id)[0];
+  const sourceLink = firstItem?.linkUrl ?? firstItem?.pending?.pageUrl ?? null;
   const goneBack = useRef(false);
   const savedOnce = useRef(false);
 

@@ -1,6 +1,7 @@
 // Turns a shared link into media addresses. Pure TypeScript (fetch passed in).
 import { FETCH_METHODS, IPHONE_SAFARI_UA, isInstagramUrl, parseInstagramPath, type FetchFn, type Slide } from '../fetchlab/methods';
 import { typeFromName } from './mime';
+import { isShortXLink, parseXPostUrl, resolveX } from './xresolver';
 
 export interface ResolvedSlide {
   url: string;
@@ -24,6 +25,10 @@ export interface Resolved {
   note?: string;
   /** A video post whose video address no method gave. The cover picture is NOT a result. */
   videoWithheld?: boolean;
+  /** Round 9: the post cannot be read (deleted, needs a sign-in): the item needs attention with this text. */
+  blocked?: string;
+  /** Round 9: the key of the group of its slides (default: `ig:<code>`). */
+  groupKey?: string;
   /** Requests made, for the report. */
   tried: { methodId: string; status: number | null; slides: number; error?: string }[];
 }
@@ -183,5 +188,7 @@ export async function resolveGenericLink(url: string, fetchFn: FetchFn): Promise
 }
 
 export async function resolveLink(url: string, fetchFn: FetchFn, pause: Pause): Promise<Resolved> {
-  return isInstagramUrl(url) ? resolveInstagram(url, fetchFn, pause) : resolveGenericLink(url, fetchFn);
+  if (isInstagramUrl(url)) return resolveInstagram(url, fetchFn, pause);
+  if (parseXPostUrl(url) || isShortXLink(url)) return resolveX(url, fetchFn);
+  return resolveGenericLink(url, fetchFn);
 }

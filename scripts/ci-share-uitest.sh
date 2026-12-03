@@ -14,7 +14,7 @@ SCHEME="$(basename "$WS" .xcworkspace)"
 xcrun simctl openurl "$UDID" "http://127.0.0.1:47999/page" > /dev/null 2>&1 || true
 sleep 6
 xcodebuild test -workspace "$WS" -scheme "$SCHEME" -configuration Release -sdk iphonesimulator \
-  -destination "id=$UDID" -only-testing:ShareUITests -derivedDataPath build/uitest \
+  -destination "id=$UDID" -only-testing:ShareUITests/testShareFromPhotos -only-testing:ShareUITests/testShareFromSafari -derivedDataPath build/uitest \
   -resultBundlePath out/uitest/result.xcresult ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES \
   CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" \
   > out/uitest/xcodebuild.log 2>&1
@@ -24,6 +24,7 @@ cp -R /tmp/uitest-out/. out/uitest/ 2>/dev/null || true
 GROUP="$(xcrun simctl get_app_container "$UDID" net.studioedge.tearsheet.collector groups 2>/dev/null | head -1 | awk '{print $NF}')"
 echo "group=$GROUP" | tee -a out/uitest/log.txt
 cp "$GROUP/bg/kick.log" out/uitest/kick.log 2>/dev/null || true
+bash scripts/ci-select-flow.sh "$UDID" "$WS" "$SCHEME" "$GROUP" || true
 cp "$GROUP/../../../Data/Application/"*/Documents/crumbs.log out/uitest/ 2>/dev/null || true
 find "$GROUP/inbox" -name record.json 2>/dev/null | tee out/uitest/records.txt
 exit 0

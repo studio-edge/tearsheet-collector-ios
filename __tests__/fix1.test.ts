@@ -515,4 +515,25 @@ describe('fix round 1', () => {
     expect(peak).toBe(3);
     expect(w.q.items.every((i) => i.phase === 'uploaded')).toBe(true);
   });
+
+  it('round 9 (R9): an X post with 3 photos becomes 3 slides of one group; a post behind a sign-in needs attention', async () => {
+    const w = world();
+    const body = (obj: unknown) => JSON.stringify(obj);
+    let answer: unknown = { __typename: 'Tweet', text: 'Studio', user: { screen_name: 'example_brand' }, mediaDetails: [1, 2, 3].map((n) => ({ type: 'photo', media_url_https: `http://h.test/p${n}.jpg` })) };
+    w.env.fetch = async () => ({ status: 200, headers: { get: () => 'application/json' }, text: async () => body(answer) });
+    await w.q.add([{ source: { type: 'link', url: 'https://x.com/example_brand/status/1700000000000000002/photo/2' }, details: {}, itemSource: 'share', hold: true, recordDir: REC }]);
+    await w.q.resolveRecord(ofRec);
+    expect(w.q.items).toHaveLength(3);
+    expect(w.q.items.map((i) => i.pending?.group)).toEqual([1, 2, 3].map((n) => ({ key: 'x:1700000000000000002', index: n, count: 3 })));
+    expect(w.q.items.map((i) => i.pending?.sharedIndex)).toEqual([2, 2, 2]);
+    expect(w.q.items[1].pending?.name).toBe('example_brand 1700000000000000002 2 of 3');
+
+    const w2 = world();
+    answer = { __typename: 'TweetTombstone' };
+    w2.env.fetch = async () => ({ status: 200, headers: { get: () => 'application/json' }, text: async () => body(answer) });
+    await w2.q.add([{ source: { type: 'link', url: 'https://x.com/a/status/1700000000000000003' }, details: {}, itemSource: 'share' }]);
+    await w2.q.run();
+    expect(w2.q.items[0].status).toBe('attention');
+    expect(w2.q.items[0].reason).toMatch(/sign-in/);
+  });
 });

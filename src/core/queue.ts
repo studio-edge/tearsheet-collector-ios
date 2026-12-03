@@ -5,6 +5,7 @@ import { ApiError, InboxClient } from './client';
 import { pathVariants } from './paths';
 import { cleanMime, extFromContentType, isHeic, stripExtension, typeFromName } from './mime';
 import { resolveLink, type Pause } from './resolver';
+import { sharedSlideOfX } from './xresolver';
 import {
   RETRY_WAITS_MS,
   type Details,
@@ -728,8 +729,8 @@ export class Queue {
     if (d.folderPath?.length) meta.folderPath = d.folderPath;
     // Round 9 (R6b): a single Instagram post gets the same notes line as the slides of a post (the PC writes it only for a group)
     let allNotes = notes;
-    if (!p.group && p.pageUrl && /instagram\.com\//i.test(p.pageUrl) && (p.author || p.caption)) {
-      const line = `Instagram post ${p.pageUrl}${p.author ? ` by ${p.author}` : ''}`;
+    if (!p.group && p.pageUrl && /(instagram|x|twitter)\.com\//i.test(p.pageUrl) && (p.author || p.caption)) {
+      const line = `${/instagram/i.test(p.pageUrl) ? 'Instagram post' : 'Post'} ${p.pageUrl}${p.author ? ` by ${p.author}` : ''}`;
       allNotes = [notes, line, p.caption?.trim() || undefined].filter(Boolean).join('\n\n');
     }
     if (allNotes) meta.notes = allNotes;
@@ -811,6 +812,7 @@ export class Queue {
       // Round 6: a video post must give the video. The cover picture is never saved as if it were the post.
       throw new ItemError('Instagram does not give this video without a sign-in. Open the post in the browser, or try again later.', false);
     }
+    if (r.blocked) throw new ItemError(r.blocked, false);
     if (!r.ok && r.tried.some((t) => t.status === 429)) {
       throw new ItemError('Instagram asks to wait (429). The phone tries again later.', true, 600_000);
     }
@@ -831,8 +833,8 @@ export class Queue {
     const count = r.slides.length;
     // the slide the person shared from (Instagram: ?img_index=4, counts from 1)
     const idx = /[?&]img_index=(\d+)/.exec(url);
-    const sharedIndex = idx ? Number(idx[1]) : undefined;
-    const groupKey = r.code ? `ig:${r.code}` : `web:${hashText(r.pageUrl)}`;
+    const sharedIndex = idx ? Number(idx[1]) : sharedSlideOfX(url);
+    const groupKey = r.groupKey ?? (r.code ? `ig:${r.code}` : `web:${hashText(r.pageUrl)}`);
     const makeGroup = (index: number): GroupInfo | undefined => (count > 1 ? { key: groupKey, index, count } : undefined);
     const pendingFor = (index: number, slide: (typeof r.slides)[number]) => {
       const author = r.author ?? '';

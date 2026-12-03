@@ -20,11 +20,13 @@ const up = fake.uploader(mem);
 const base = `http://127.0.0.1:${port}`;
 const counters: Record<string, number> = {};
 const postTimes: number[] = [];
+const putTimes: number[] = [];
 const hit = (k: string) => (counters[k] = (counters[k] ?? 0) + 1);
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 /** A valid PNG whose bytes differ for each name (extra bytes after the picture). */
 const pic = (name: string) => Buffer.concat([PNG, Buffer.from(`\n#${name}`)]);
+const BIG8 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypmp42'), Buffer.alloc(16), Buffer.alloc(8_000_000, 5)]);
 const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypmp42'), Buffer.alloc(16), Buffer.alloc(300_000, 9)]);
 
 const sidecar = (names: string[]) => ({
@@ -44,6 +46,7 @@ const PAGES: Record<string, string> = {
   SINGLE1: single('single1'),
   CAR5: embed(sidecar(['c1', 'c2', 'c3', 'c4', 'c5'])),
   VID302: embed({ __typename: 'GraphVideo', shortcode: 'VID302', display_url: `${base}/pic/cover.png`, video_url: `${base}/vid/redirect`, owner: { username: 'example_reels' } }),
+  BIG8: embed({ __typename: 'GraphVideo', shortcode: 'BIG8', display_url: `${base}/pic/cover.png`, video_url: `${base}/vid/big8.mp4`, owner: { username: 'example_reels' } }),
   GATED1: embed({ __typename: 'GraphVideo', shortcode: 'GATED1', display_url: `${base}/pic/cover.png`, owner: { username: 'example_reels' } }),
   FLAKY1: single('flaky'),
   SLOW1: single('slow'),
@@ -59,6 +62,7 @@ createServer(async (req, res) => {
   const url = `${base}${req.url}`;
   // Round 8: the time of every create call, for the share-flow timing of the UI test
   if (req.method === 'POST' && /\/v1\/phone\/items$/.test((req.url ?? '').split('?')[0])) postTimes.push(Date.now());
+  if (req.method === 'PUT' && /\/v1\/phone\/items\//.test(req.url ?? '')) putTimes.push(Date.now());
   const path = (req.url ?? '').split('?')[0];
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(req.headers)) if (typeof v === 'string') headers[k.toLowerCase() === 'authorization' ? 'Authorization' : k] = v;
@@ -117,6 +121,11 @@ createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': String(MP4.length) });
     return res.end(MP4);
   }
+  if (req.method === 'GET' && path === '/vid/big8.mp4') {
+    hit('vid:big8');
+    res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': String(BIG8.length) });
+    return res.end(BIG8);
+  }
   // ---- test controls ----
   if (req.method === 'POST' && path === '/__import-all') {
     let n = 0;
@@ -126,7 +135,7 @@ createServer(async (req, res) => {
   if (req.method === 'GET' && path === '/__stats') {
     const puts = fake.calls.filter((c) => c.startsWith('PUT')).length;
     const items = [...fake.items.values()].map((it) => ({ name: it.meta?.name, kind: it.meta?.kind, size: it.meta?.size, status: it.status, group: it.meta?.group?.key, index: it.meta?.group?.index, count: it.meta?.group?.count }));
-    return send(200, JSON.stringify({ puts, counters, items, posts: postTimes }));
+    return send(200, JSON.stringify({ puts, counters, items, posts: postTimes, putsAt: putTimes }));
   }
   // ---- the inbox contract ----
   const part = /\/file\/parts\/(\d+)$/.exec(path);

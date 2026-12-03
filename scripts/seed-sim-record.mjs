@@ -47,6 +47,8 @@ if (link) {
       attachments: [{ itemIndex: 0, attachmentIndex: 0, kind: 'url', isFileUrl: false, url: link, registeredTypeIdentifiers: ['public.url'] }],
     }, null, 1),
   );
+  // round 9: SEED_INTERACTIVE=1 = the flag that the Share Extension writes when it opened the app for the selection page
+  if (process.env.SEED_INTERACTIVE) writeFileSync(join(dir, 'interactive.flag'), '1');
   console.log('seeded link record', dir);
   process.exit(0);
 }
