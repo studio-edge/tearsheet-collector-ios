@@ -1,0 +1,221 @@
+// The Instagram sign-in on the phone (round 10, B82): the hidden reader web view, the session store and the entry
+// `readInstagramPost`. The logic is in src/core/igReader.ts and src/core/igSession.ts (tested in Jest).
+// Rules: sharedCookiesEnabled stays false (the app's own fetch never sends the session); no onMessage or script on the
+// sign-in view; the app never reads a cookie (the native module only counts them); an address outside Instagram is refused.
+import { useEffect, useState } from 'react';
+import { View } from 'react-native';
+import { WebView, type WebViewMessageEvent } from 'react-native-webview';
+
+import { nativeWebSession } from '../../modules/tearsheet-websession';
+import { pageScript } from '../core/igInject';
+import { isInstagramHost } from '../core/igParse';
+import { igOrigin, probeSignInState, readSignedInPost, ReaderGate, ReaderLoadError, safeLine, type PageHost, type RawLoad, type ReaderCode, type ReaderResult } from '../core/igReader';
+import { EMPTY_SESSION, loadSession, saveSession, type IgSessionState } from '../core/igSession';
+import { core } from './core';
+import { crumb } from './crumbs';
+
+/** The origin of the pages. A test host works in a development build only (a release build ignores it). */
+export function currentOrigin(): string {
+  return igOrigin(core.settings.testHost, typeof __DEV__ !== 'undefined' && __DEV__ === true);
+}
+
+/** True when a navigation target may load in an Instagram web view: Instagram, the test origin, or a blank page. */
+export function allowedTarget(url: string): boolean {
+  if (url === 'about:blank') return true;
+  try {
+    const u = new URL(url);
+    const o = new URL(currentOrigin());
+    if (u.origin === o.origin) return true;
+    return u.protocol === 'https:' && isInstagramHost(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+// ---- the session state (a flag and a date; the session itself is in the web view's store) ----
+
+let session: IgSessionState = EMPTY_SESSION;
+let sessionLoaded = false;
+const listeners = new Set<() => void>();
+
+export const igSession = {
+  async load(): Promise<IgSessionState> {
+    if (!sessionLoaded) {
+      session = await loadSession(core.kv);
+      sessionLoaded = true;
+    }
+    return session;
+  },
+  get(): IgSessionState {
+    return session;
+  },
+  async set(next: IgSessionState): Promise<void> {
+    session = next;
+    await saveSession(core.kv, next);
+    for (const l of listeners) l();
+  },
+  subscribe(fn: () => void): () => void {
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+  },
+};
+
+export function useIgSession(): IgSessionState {
+  const [s, setS] = useState<IgSessionState>(session);
+  useEffect(() => {
+    void igSession.load().then(setS);
+    return igSession.subscribe(() => setS(igSession.get()));
+  }, []);
+  return s;
+}
+
+// ---- the hidden reader web view ----
+
+interface Job {
+  id: number;
+  url: string;
+  mode: 'post' | 'probe';
+  done(r: RawLoad): void;
+  fail(code: 'timeout' | 'load-error' | 'rate-limited'): void;
+}
+
+let nextId = 1;
+let current: Job | null = null;
+const queued: Job[] = [];
+const hostListeners = new Set<() => void>();
+const wake = () => {
+  for (const l of hostListeners) l();
+};
+function advance() {
+  current = queued.shift() ?? null;
+  wake();
+}
+
+/** The page host of the phone: it needs <IgReaderHost /> mounted (App.tsx). */
+export const nativePageHost: PageHost = {
+  load(url, mode, timeoutMs) {
+    return new Promise<RawLoad>((resolve, reject) => {
+      const job: Job = {
+        id: nextId++,
+        url,
+        mode,
+        done: (r) => finish(() => resolve(r)),
+        fail: (c) => finish(() => reject(new ReaderLoadError(c))),
+      };
+      let ended = false;
+      const timer = setTimeout(() => job.fail('timeout'), timeoutMs);
+      function finish(f: () => void) {
+        if (ended) return;
+        ended = true;
+        clearTimeout(timer);
+        if (current === job) advance();
+        else {
+          const i = queued.indexOf(job);
+          if (i >= 0) queued.splice(i, 1);
+        }
+        f();
+      }
+      if (!allowedTarget(url)) return job.fail('load-error');
+      if (current) queued.push(job);
+      else {
+        current = job;
+        wake();
+      }
+    });
+  },
+};
+
+/** Mounted once in App.tsx. A zero-size web view inside the screen tree (iOS loads it there); never visible. */
+export function IgReaderHost() {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const l = () => setTick((t) => t + 1);
+    hostListeners.add(l);
+    return () => {
+      hostListeners.delete(l);
+    };
+  }, []);
+  const job = current;
+  if (!job) return null;
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', left: 0, bottom: 0, width: 1, height: 1, opacity: 0.02 }}>
+      <WebView
+        key={job.id}
+        source={{ uri: job.url }}
+        sharedCookiesEnabled={false}
+        incognito={false}
+        javaScriptEnabled
+        injectedJavaScript={pageScript(job.mode)}
+        onMessage={(e: WebViewMessageEvent) => job.done({ message: e.nativeEvent.data })}
+        onShouldStartLoadWithRequest={(r) => allowedTarget(r.url)}
+        onHttpError={(e) => {
+          if (e.nativeEvent.statusCode === 429) job.fail('rate-limited');
+        }}
+        onError={() => job.fail('load-error')}
+      />
+    </View>
+  );
+}
+
+// ---- the entry for the queue (part 2 connects it) ----
+
+const gate = new ReaderGate(() => Date.now());
+export const readerGate = gate;
+
+const log = (line: string) => crumb(safeLine(line));
+
+/** Reads one post page with the sign-in. The caller has checked `readerDecision`. One page load for one share. */
+export async function readInstagramPost(pageUrl: string, shareKey: string): Promise<ReaderResult> {
+  const s = await igSession.load();
+  if (!s.signedIn) return { code: 'not-signed-in', items: 0, ms: 0 };
+  const blocked = gate.tryStart(shareKey);
+  if (blocked) {
+    const code: ReaderCode = blocked.why === 'halted' ? (gate.halted as ReaderCode) : 'not-allowed';
+    return { code, items: 0, ms: 0 };
+  }
+  const r = await readSignedInPost(pageUrl, { host: nativePageHost, origin: currentOrigin(), now: () => Date.now(), log });
+  gate.end(r.code);
+  // Only words and numbers are kept. The session ends: Settings then shows "Not signed in".
+  const cur = igSession.get();
+  const ended = r.code === 'session-ended';
+  await igSession.set({ signedIn: ended ? false : cur.signedIn, since: ended ? null : cur.since, last: { at: Date.now(), code: r.code, route: r.route ?? null, items: r.items, ms: r.ms } });
+  return r;
+}
+
+/** Sign out: remove all web site data natively, then PROVE it with one load of the sign-in page. */
+export async function signOutInstagram(): Promise<{ ok: boolean; text: string; cookiesLeft: number | null }> {
+  if (!nativeWebSession) return { ok: false, text: 'Sign out is not available in this build.', cookiesLeft: null };
+  let left: number | null = null;
+  try {
+    left = await nativeWebSession.removeAllSiteData();
+  } catch {
+    log('signout: native removal failed');
+  }
+  const probe = await probeSignInState({ host: nativePageHost, origin: currentOrigin(), now: () => Date.now(), log });
+  gate.resume();
+  if (probe === 'login') {
+    await igSession.set({ signedIn: false, since: null, last: null });
+    return { ok: true, text: 'Signed out. A check load shows the sign-in page, so the session is gone.', cookiesLeft: left };
+  }
+  await igSession.set({ ...igSession.get(), signedIn: false });
+  return { ok: false, text: probe === 'other' ? 'Sign out did not finish: Instagram still treats this phone as signed in. Try again.' : 'Sign out could not be checked. Try again.', cookiesLeft: left };
+}
+
+/** After the sign-in view closes: one load proves that the sign-in worked. */
+export async function confirmSignedIn(): Promise<boolean> {
+  const probe = await probeSignInState({ host: nativePageHost, origin: currentOrigin(), now: () => Date.now(), log });
+  if (probe === 'other') {
+    await igSession.set({ signedIn: true, since: Date.now(), last: null });
+    gate.resume();
+    return true;
+  }
+  return false;
+}
+
+export async function webviewCookieCount(): Promise<number | null> {
+  try {
+    return nativeWebSession ? await nativeWebSession.cookieCount() : null;
+  } catch {
+    return null;
+  }
+}

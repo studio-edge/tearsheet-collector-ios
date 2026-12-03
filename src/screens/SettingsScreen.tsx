@@ -7,6 +7,7 @@ import type { CoreState } from '../native/core';
 import { core } from '../native/core';
 import { applyOta } from '../native/ota';
 import GallerySettings from './GallerySettings';
+import InstagramSettings from './InstagramSettings';
 
 export default function SettingsScreen({ state }: { state: CoreState }) {
   const [permission, requestPermission] = useCameraPermissions();
@@ -101,6 +102,8 @@ export default function SettingsScreen({ state }: { state: CoreState }) {
       <Text>Uploads and downloads run in an iOS background session: they go on when you leave the app.</Text>
 
       <GallerySettings state={state} />
+
+      <InstagramSettings />
 
       <Text style={styles.heading}>Updates over the air</Text>
       <View style={styles.row}>

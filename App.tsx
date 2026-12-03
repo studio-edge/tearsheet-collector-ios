@@ -13,6 +13,7 @@ import DiagnosticsScreen from './src/screens/DiagnosticsScreen';
 import QueueScreen from './src/screens/QueueScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import SharePage from './src/screens/SharePage';
+import { IgReaderHost } from './src/native/igWeb';
 import { parseShareLink, type ShareLink } from './src/core/shareflow';
 
 // Plain system controls only: function first, design later (DECISIONS item 4).
@@ -40,6 +41,7 @@ export default function App() {
   return (
     <RootBoundary>
       <AppInner />
+      <IgReaderHost />
     </RootBoundary>
   );
 }
