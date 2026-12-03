@@ -400,6 +400,14 @@ describe('code rules (source scan)', () => {
   it('the app never fetches Instagram itself in the reader files (no fetch, no XMLHttpRequest)', () => {
     for (const n of ['src/core/igReader.ts', 'src/core/igSession.ts', 'src/native/igWeb.tsx', 'src/screens/InstagramSettings.tsx']) expect(text(join(root, n))).not.toMatch(/\bfetch\(|XMLHttpRequest/);
   });
+  it('the committed test-build flag is false (the published build ignores the test host)', () => {
+    const t = text(join(root, 'src/native/igTestBuild.ts'));
+    expect(t).toContain('IG_TEST_BUILD: boolean = false');
+    expect(t).toContain("IG_TEST_MARK: string = ''");
+    // every use of the test host goes through testHostAllowed()
+    expect(text(join(root, 'src/native/core.ts'))).toContain('testHostAllowed() ? this.settings.testHost');
+    expect(text(join(root, 'src/native/igWeb.tsx'))).toContain('igOrigin(core.settings.testHost, testHostAllowed())');
+  });
   it('the native module returns numbers only', () => {
     const t = text(join(root, 'modules/tearsheet-websession/ios/TearsheetWebSessionModule.swift'));
     expect(t).not.toMatch(/\.name|\.value|\.domain/);

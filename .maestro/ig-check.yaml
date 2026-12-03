@@ -1,0 +1,18 @@
+appId: net.studioedge.tearsheet.collector
+---
+# the system question of simctl openurl (Open this app?) comes first, when it shows
+- tapOn:
+    text: "Open"
+    optional: true
+# A security check: the page offers the visible web view; the check page shows there (he handles it himself).
+- extendedWaitUntil:
+    visible: ".*security check.*"
+    timeout: 90000
+- takeScreenshot: ig-check-offer
+- tapOn: "Sign in to Instagram"
+- extendedWaitUntil:
+    visible: "Mock security check"
+    timeout: 30000
+- takeScreenshot: ig-check-webview
+- tapOn: "Close"
+- tapOn: "Cancel"

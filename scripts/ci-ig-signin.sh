@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Round 10 (B82): the Instagram sign-in in the simulator, against SYNTHETIC mock pages (scripts/mock-ig-server.ts on 47998)
+# and the mock inbox server (47999). No real site. Usage: ci-ig-signin.sh <udid> <app group folder> <bundle id>
+# Cases (out/ig/status.txt): offer + sign-in + same share goes on + Save | signed in goes straight to the selection page |
+# sign out, next gated share offers the sign-in | session ended | security check shows the visible web view.
+# Needs: the app paired with the mock inbox server, the CI simulator build (the test host override is on there only).
+set -uo pipefail
+UDID="$1"; GROUP_DIR="$2"; BUNDLE="$3"
+IGPORT=47998
+IG=http://127.0.0.1:$IGPORT
+INBOX=http://127.0.0.1:47999
+FAILS=0
+mkdir -p out/ig out/screens
+: > out/ig/status.txt
+export PATH="$PATH:$HOME/.maestro/bin"
+DATA="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data 2>/dev/null)"
+
+nohup node --import tsx scripts/mock-ig-server.ts $IGPORT > out/ig/mock-ig.log 2>&1 &
+sleep 4; cat out/ig/mock-ig.log
+
+stop_app() { xcrun simctl terminate "$UDID" "$BUNDLE" > /dev/null 2>&1 || true; }
+inbox_stats() { curl -s "$INBOX/__stats"; }
+ig_stats() { curl -s "$IG/__stats"; }
+pass() { echo "PASS $1" | tee -a out/ig/status.txt; }
+fail() { echo "FAIL $1" | tee -a out/ig/status.txt; FAILS=$((FAILS + 1)); }
+now() { python3 -c 'import time;print("%.3f" % time.time())'; }
+
+# one share: seed the record (interactive = the selection page), start the app by the share link, run the flow
+share() { # case-name id code flow [path-kind p|reel]
+  local name="$1" id="$2" code="$3" flow="$4" kind="${5:-p}"
+  stop_app
+  SEED_SETTINGS='{"forceBackgroundDownload":false}' SEED_TESTHOST="$IG" SEED_INTERACTIVE=1 SEED_LINK="https://www.instagram.com/$kind/$code/" node scripts/seed-sim-record.mjs "$GROUP_DIR" "$id" >> out/seed.log 2>&1
+  local t0; t0="$(now)"
+  echo "$name open $t0" >> out/ig/times.txt
+  xcrun simctl openurl "$UDID" "tearsheetcollector://share?id=$id&src=photos&host=com.apple.mobileslideshow" > "out/ig/$name-openurl.txt" 2>&1 || true
+  local rc=0
+  maestro --device "$UDID" test --format junit --output "out/ig/maestro-$name.xml" --test-output-dir "out/screens/maestro-$name" ".maestro/$flow" > "out/ig/maestro-$name.log" 2>&1 || rc=$?
+  tail -12 "out/ig/maestro-$name.log"
+  [ "$rc" = "0" ] && pass "flow-$name" || fail "flow-$name"
+  cp "$DATA/Documents/crumbs.log" "out/ig/crumbs-$name.log" 2>/dev/null || true
+}
+group_count() { # key -> number of items of the group on the mock inbox
+  inbox_stats | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).items.filter(i=>i.group===process.argv[1]).length))" "$1"
+}
+wait_group() { # name key count
+  for _ in $(seq 1 40); do [ "$(group_count "$2")" = "$3" ] && { pass "$1"; return; }; sleep 3; done
+  fail "$1 (group $2 has $(group_count "$2"), wanted $3)"
+}
+ig_num() { ig_stats | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s)[process.argv[1]]))" "$1"; }
+
+# the build must be the CI test build (the override is on): the Diagnostics line says so (checked in the flow screenshots too)
+# 1. not signed in: offer, sign in on the mock page, the same share goes on, Save 3
+share offer 20261203-140001-GATED1AA GATED1 ig-offer.yaml
+wait_group offer-3-items-on-server ig:GATED1 3
+[ "$(ig_num embedWithSession)" = "0" ] && pass public-route-never-sends-the-session || fail "public route sent the session ($(ig_num embedWithSession))"
+[ "$(ig_num posts)" = "1" ] && pass one-signed-in-page-load-for-the-share || fail "signed-in page loads: $(ig_num posts) (wanted 1)"
+
+# 2. signed in: straight to the selection page (the time from the link to the page is in crumbs and times.txt)
+share signed 20261203-140002-GATED2AA GATED2 ig-signed.yaml
+wait_group signed-3-items-on-server ig:GATED2 3
+
+# 3. sign out (native removal + one proof load), the next gated share offers the sign-in
+stop_app; xcrun simctl launch "$UDID" "$BUNDLE" > /dev/null 2>&1; sleep 6
+rc=0; maestro --device "$UDID" test --test-output-dir out/screens/maestro-signout .maestro/ig-signout.yaml > out/ig/maestro-signout.log 2>&1 || rc=$?
+tail -8 out/ig/maestro-signout.log
+[ "$rc" = "0" ] && pass flow-signout || fail flow-signout
+share offer-after-signout 20261203-140003-GATED3AA GATED3 ig-offer-cancel.yaml
+
+# 4. session ended at the site: sign in again, then the site ends the session, then a share
+share signin-again 20261203-140004-GATED4AA GATED4 ig-offer.yaml
+wait_group signin-again-3-items ig:GATED4 3
+curl -s -X POST "$IG/__end-session" > /dev/null
+share ended 20261203-140005-GATED5AA GATED5 ig-ended.yaml
+wait_group ended-then-signed-in-again-3-items ig:GATED5 3
+
+# 5. a security check page: the visible web view shows it
+share check 20261203-140006-CHALL001A CHALL001 ig-check.yaml
+
+# the times: from the link to the selection page / the sign-in offer (page clock in the crumbs, time of day UTC)
+{ echo "== times (seconds from simctl openurl to the line in the crumbs; the time of day of the crumbs is UTC) =="; cat out/ig/times.txt; grep -h "share page:" out/ig/crumbs-*.log | head -60; } > out/ig/times-summary.txt
+python3 - <<'PY' >> out/ig/times-summary.txt || true
+import re, glob, datetime
+opens = {}
+for l in open('out/ig/times.txt'):
+    n, _, t = l.split()
+    opens[n] = float(t)
+for n, t0 in opens.items():
+    try:
+        lines = open(f'out/ig/crumbs-{n}.log').read().splitlines()
+    except Exception:
+        continue
+    day = datetime.datetime.utcfromtimestamp(t0).date()
+    for l in lines:
+        m = re.match(r'(\d\d):(\d\d):(\d\d)\.(\d\d\d) \S+ (share page: .*(choose from|sign-in needed).*)', l)
+        if m:
+            h, mi, s, ms = map(int, m.groups()[:4])
+            t = datetime.datetime(day.year, day.month, day.day, h, mi, s, ms * 1000, tzinfo=datetime.timezone.utc).timestamp()
+            print(f'{n}: link to "{m.group(5)[:60]}" = {t - t0:.2f} s')
+            break
+PY
+cat out/ig/times-summary.txt | tail -20
+cp "$GROUP_DIR/state/queue.v1.json" out/ig/queue-after.json 2>/dev/null || true
+ig_stats > out/ig/mock-ig-stats.json; inbox_stats > out/ig/inbox-stats.json
+exit $FAILS

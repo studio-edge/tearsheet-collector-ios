@@ -11,6 +11,8 @@
 //   APIONLY1 no data in the page, the info route answers  SHAPE001  no data anywhere (page shape not known)
 //   NOVID001 a video without a file address               CHALL001  redirect to /challenge/ (a security check)
 //   RATE0001 HTTP 429                                     PICONE01  one picture
+//   GATED1 to GATED5  carousel of 3 (picture, video, picture); the public route (/<kind>/<code>/embed/captioned/) gives no video file
+//   POST /__end-session  the session of the phone no longer matches (session ended case)
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 
 import { shortcodeToMediaId } from '../src/core/igParse';
@@ -27,15 +29,18 @@ export interface MockIgOptions {
 export interface MockIg {
   origin: string;
   port: number;
-  stats: { loads: Record<string, number>; infoRequests: { id: string; hadAppId: boolean; csrfMatched: boolean }[]; posts: number };
+  stats: { loads: Record<string, number>; infoRequests: { id: string; hadAppId: boolean; csrfMatched: boolean }[]; posts: number; embedRequests: number; embedWithSession: number };
   close(): Promise<void>;
 }
 
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypmp42'), Buffer.alloc(16), Buffer.alloc(40_000, 9)]);
+
 export async function startMockIg(opts: MockIgOptions = {}): Promise<MockIg> {
-  const session = opts.sessionMarker ?? 'mock-session-value';
+  let session = opts.sessionMarker ?? 'mock-session-value';
   const csrf = opts.csrfMarker ?? 'mock-csrf-value';
   const caption = opts.captionMarker ?? 'A made-up caption for the mock post';
-  const stats: MockIg['stats'] = { loads: {}, infoRequests: [], posts: 0 };
+  const stats: MockIg['stats'] = { loads: {}, infoRequests: [], posts: 0, embedRequests: 0, embedWithSession: 0 };
   let origin = '';
   const media = (n: string) => `${origin}/media/${n}.jpg`;
   const clip = (n: string) => `${origin}/media/${n}.mp4`;
@@ -56,6 +61,12 @@ export async function startMockIg(opts: MockIgOptions = {}): Promise<MockIg> {
         return { ...base, media_type: 8, carousel_media: [picItem('car1'), vidItem('car2'), picItem('car3')] };
       case 'APIONLY1':
         return { ...base, ...picItem('api1') };
+      case 'GATED1':
+      case 'GATED2':
+      case 'GATED3':
+      case 'GATED4':
+      case 'GATED5':
+        return { ...base, media_type: 8, carousel_media: [picItem(code.toLowerCase() + 'a'), vidItem(code.toLowerCase() + 'b'), picItem(code.toLowerCase() + 'c')] };
       case 'NOVID001':
         return { ...base, ...vidItem('nv1', false) };
       case 'PICONE01':
@@ -65,7 +76,7 @@ export async function startMockIg(opts: MockIgOptions = {}): Promise<MockIg> {
     }
   };
   const info: Record<string, string> = {};
-  for (const c of ['GATEDV1', 'CARGATE1', 'APIONLY1', 'NOVID001', 'PICONE01', 'SHAPE001']) {
+  for (const c of ['GATED1', 'GATED2', 'GATED3', 'GATED4', 'GATED5', 'GATEDV1', 'CARGATE1', 'APIONLY1', 'NOVID001', 'PICONE01', 'SHAPE001']) {
     const id = shortcodeToMediaId(c);
     if (id) info[id] = c;
   }
@@ -100,9 +111,23 @@ export async function startMockIg(opts: MockIgOptions = {}): Promise<MockIg> {
     }
     if (path === '/') return html('<h1>Mock home</h1>');
     if (path === '/challenge/') return html('<h1>Mock security check</h1>');
+    if (path === '/__end-session' && req.method === 'POST') {
+      req.resume();
+      session = session + '-ended'; // the cookie in the phone no longer matches: the "session ended" case
+      res.writeHead(200);
+      return res.end('ok');
+    }
     if (path.startsWith('/media/')) {
-      res.writeHead(200, { 'Content-Type': path.endsWith('.mp4') ? 'video/mp4' : 'image/jpeg' });
-      return res.end(Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+      res.writeHead(200, { 'Content-Type': path.endsWith('.mp4') ? 'video/mp4' : 'image/png' });
+      return res.end(path.endsWith('.mp4') ? MP4 : PNG);
+    }
+    // the public route of the phone app (no sign-in): a gated post gives a video without a file address
+    const e = /^\/(p|reel|tv)\/([A-Za-z0-9_-]+)\/embed\/captioned\/$/.exec(path);
+    if (e) {
+      stats.embedRequests++;
+      if (signedIn(req)) stats.embedWithSession++;
+      const media = { __typename: 'GraphVideo', shortcode: e[2], display_url: `${origin}/media/cover.png`, owner: { username: 'example_reels' } };
+      return html(`<script>${JSON.stringify({ contextJSON: JSON.stringify({ gql_data: { shortcode_media: media } }) })}</script>`);
     }
     const m = /^\/(p|reel|tv)\/([A-Za-z0-9_-]+)\/$/.exec(path);
     if (m) {

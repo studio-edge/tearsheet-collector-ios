@@ -1,0 +1,16 @@
+appId: net.studioedge.tearsheet.collector
+---
+- extendedWaitUntil:
+    visible: ".*(Paired|Not paired).*"
+    timeout: 40000
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "Sign out"
+- assertVisible: "Signed in since.*"
+- takeScreenshot: ig-signed-in-settings
+- tapOn: "Sign out"
+- extendedWaitUntil:
+    visible: "Signed out.*"
+    timeout: 60000
+- assertVisible: "Not signed in"
+- takeScreenshot: ig-signed-out

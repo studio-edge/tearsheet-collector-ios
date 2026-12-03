@@ -64,6 +64,12 @@ GROUPS_OUT="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" groups 2>&1 || tr
 echo "$GROUPS_OUT" | tee out/app-groups.txt
 GROUP_DIR="$(echo "$GROUPS_OUT" | head -1 | awk '{print $NF}')"
 echo "group dir=$GROUP_DIR"
+# Round 10 short mode (workflow input only_igsignin): pair, then only the Instagram sign-in cases (mock pages)
+if [ "${IG_ONLY:-}" = "true" ]; then
+  bash scripts/ci-ig-signin.sh "$UDID" "$GROUP_DIR" "$BUNDLE" || STATUS=1
+  xcrun simctl terminate "$UDID" "$BUNDLE" || true
+  exit $STATUS
+fi
 if [ -d "$GROUP_DIR" ]; then
   collect_state "$GROUP_DIR" afterpair
   node scripts/seed-sim-record.mjs "$GROUP_DIR" | tee -a out/seed.log
@@ -85,6 +91,11 @@ export PATH="$PATH:$HOME/.maestro/bin"
 if [ -z "${QUICK:-}" ]; then
   bash scripts/ci-download-tests.sh "$UDID" "$GROUP_DIR" "$BUNDLE" || STATUS=1
   collect_state "$GROUP_DIR" afterdownload
+fi
+
+# Round 10: the Instagram sign-in cases against synthetic mock pages (scripts/ci-ig-signin.sh)
+if [ -z "${QUICK:-}" ] && [ -d "$GROUP_DIR" ]; then
+  bash scripts/ci-ig-signin.sh "$UDID" "$GROUP_DIR" "$BUNDLE" || STATUS=1
 fi
 
 # Dark appearance: a screen picture check of the plain text (scripts/dark-check.py)

@@ -7,6 +7,7 @@ import { Button, FlatList, Pressable, StyleSheet, useWindowDimensions, View } fr
 import { itemsOfRecord, needsIgSignIn, saveButtonText, selectionText, shareProgress, slideRows, sourceName, toggled, durationText, type ShareLink, type SlideRow } from '../core/shareflow';
 import { core, type CoreState } from '../native/core';
 import { crumb } from '../native/crumbs';
+import { postRefFromUrl } from '../core/igParse';
 import { outcomeText, type ReaderCode } from '../core/igReader';
 import { confirmSignedIn } from '../native/igWeb';
 import IgSignInModal from './IgSignInModal';
@@ -22,6 +23,12 @@ interface Props {
 }
 
 type Phase = 'reading' | 'select' | 'saving' | 'signin';
+
+/** The path of a post address (for the security check view: the post page leads to the check). */
+function postPath(url: string | null): string | null {
+  const ref = url ? postRefFromUrl(url) : null;
+  return ref ? `/${ref.kind}/${ref.code}/` : null;
+}
 
 const GAP = 6;
 const COLUMNS = 3;
@@ -215,7 +222,7 @@ export default function SharePage({ link, state, onClose }: Props) {
           <Button title="Sign in to Instagram" onPress={() => setSignOpen(true)} />
           <Button title="Cancel" onPress={() => void (async () => { savedOnce.current = true; await core.cancelShare(link.id); await goBack(); })()} />
         </View>
-        <IgSignInModal visible={signOpen} startPath={signCode === 'challenge' ? '/' : undefined} onClose={signInClosed} />
+        <IgSignInModal visible={signOpen} startPath={signCode === 'challenge' ? (postPath(sourceLink) ?? '/') : undefined} onClose={signInClosed} />
       </View>
     );
   }

@@ -1,0 +1,13 @@
+appId: net.studioedge.tearsheet.collector
+---
+# the system question of simctl openurl (Open this app?) comes first, when it shows
+- tapOn:
+    text: "Open"
+    optional: true
+# After a sign-out the next gated share offers the sign-in again.
+- extendedWaitUntil:
+    visible: "Instagram needs your sign-in"
+    timeout: 90000
+- assertVisible: "Sign in to Instagram"
+- takeScreenshot: ig-offer-after-signout
+- tapOn: "Cancel"

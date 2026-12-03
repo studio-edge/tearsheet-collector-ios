@@ -19,7 +19,7 @@ import { groupDirectory } from './group';
 import { resolveStoredPath, storePath } from './paths';
 import { makeThumb } from './thumbs';
 import { setForceBackgroundDownload, setLegacyMove, FileKV, nativeFiles, nativeUploader } from './adapters';
-import { igSession, readInstagramPost } from './igWeb';
+import { igSession, readInstagramPost, testHostAllowed } from './igWeb';
 
 const TOKEN_KEY = 'tearsheet.phoneToken';
 
@@ -110,7 +110,7 @@ export class AppCore {
 
   /** Test only (settings.testHost): page requests to Instagram go to the mock server. Empty setting = no change. */
   private rewrite(url: string): string {
-    const host = this.settings.testHost;
+    const host = testHostAllowed() ? this.settings.testHost : '';
     return host && url.startsWith('https://www.instagram.com/') ? host.replace(/\/+$/, '') + url.slice('https://www.instagram.com'.length) : url;
   }
 

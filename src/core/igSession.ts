@@ -84,9 +84,10 @@ export function nextPhase(phase: SignInPhase, url: string, originHost: string): 
 
 // ---- lines for the Share report: state words and numbers ----
 
-export function diagLines(s: IgSessionState, cookieCount: number | null): string[] {
+export function diagLines(s: IgSessionState, cookieCount: number | null, testBuild = ''): string[] {
   const lines = [`igSignedIn: ${s.signedIn ? 'yes' : 'no'}`, `igSignedInSince: ${s.since !== null ? new Date(s.since).toISOString().slice(0, 10) : 'n/a'}`];
   lines.push(s.last ? `igLastRead: code=${s.last.code} route=${s.last.route ?? 'none'} items=${s.last.items} ms=${s.last.ms} at=${new Date(s.last.at).toISOString().slice(0, 19)}Z` : 'igLastRead: none');
+  lines.push(`igTestBuild: ${testBuild ? 'yes' : 'no'}`);
   lines.push(`igWebviewCookieCount: ${cookieCount === null ? 'n/a' : cookieCount}`);
   return lines;
 }

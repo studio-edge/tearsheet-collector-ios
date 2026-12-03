@@ -1,0 +1,28 @@
+appId: net.studioedge.tearsheet.collector
+---
+# the system question of simctl openurl (Open this app?) comes first, when it shows
+- tapOn:
+    text: "Open"
+    optional: true
+# The session ended at the site: the reader sees the sign-in page; the page says so; he signs in again; the same share goes on.
+- extendedWaitUntil:
+    visible: ".*sign-in ended.*"
+    timeout: 90000
+- takeScreenshot: ig-session-ended
+- tapOn: "Sign in to Instagram"
+- extendedWaitUntil:
+    visible: "Mock sign-in"
+    timeout: 30000
+- tapOn: "Log in"
+- extendedWaitUntil:
+    visible: "Done"
+    timeout: 30000
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible: "3 of 3 selected"
+    timeout: 60000
+- takeScreenshot: ig-selection-after-ended
+- tapOn: "Save 3"
+- extendedWaitUntil:
+    visible: ".*(Saved on the phone|Sent to your PC|Going back|Downloading).*"
+    timeout: 60000

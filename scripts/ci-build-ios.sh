@@ -11,6 +11,19 @@ SCHEME="$(basename "$WS" .xcworkspace)"
 echo "workspace=$WS scheme=$SCHEME mode=$MODE"
 xcodebuild -version
 
+# Round 10: the test host override works only in the CI simulator build. The published .ipa comes from the device build,
+# which must carry the committed "false" text of src/native/igTestBuild.ts.
+FLAG=src/native/igTestBuild.ts
+MARK=ci-simulator-only-build
+if [ "$MODE" = "device" ]; then
+  grep -q "IG_TEST_BUILD: boolean = false" "$FLAG" || { echo "device build: $FLAG is not the committed false text"; exit 1; }
+else
+  printf "// Written by scripts/ci-build-ios.sh for the CI simulator build only.
+export const IG_TEST_BUILD: boolean = true;
+export const IG_TEST_MARK: string = '%s';
+" "$MARK" > "$FLAG"
+fi
+
 if [ "$MODE" = "device" ]; then
   xcodebuild -workspace "$WS" -scheme "$SCHEME" -configuration Release \
     -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/device \
@@ -19,6 +32,10 @@ if [ "$MODE" = "device" ]; then
   tail -5 out/xcodebuild-device.log
   APP="$(ls -d build/device/Build/Products/Release-iphoneos/*.app | head -1)"
   echo "app=$APP"
+  # proof: the test marker is NOT in the JavaScript bundle of the app that becomes the .ipa
+  N="$(grep -a -c "$MARK" "$APP/main.jsbundle" || true)"
+  echo "device build: test marker count in main.jsbundle = $N (must be 0)" | tee out/ig-test-build-proof.txt
+  [ "${N:-1}" = "0" ] || { echo "the published build contains the test marker"; exit 1; }
   find "$APP" -maxdepth 3 -name '*.appex' -print | tee out/appex-list.txt
 
   # An unsigned build has no entitlements in the binaries. Put them back with ldid
@@ -56,6 +73,8 @@ else
     build > out/xcodebuild-sim.log 2>&1 || { tail -80 out/xcodebuild-sim.log; exit 1; }
   tail -5 out/xcodebuild-sim.log
   APP="$(ls -d build/sim/Build/Products/Release-iphonesimulator/*.app | head -1)"
+  N="$(grep -a -c "$MARK" "$APP/main.jsbundle" || true)"
+  echo "simulator build: test marker count in main.jsbundle = $N (must be at least 1)" | tee -a out/ig-test-build-proof.txt
   ditto -c -k --sequesterRsrc --keepParent "$APP" out/TEARSHEET-Collector-simulator.app.zip
   echo "$APP" > out/sim-app-path.txt
 fi

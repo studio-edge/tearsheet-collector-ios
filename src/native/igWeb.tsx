@@ -12,11 +12,17 @@ import { isInstagramHost } from '../core/igParse';
 import { igOrigin, probeSignInState, readSignedInPost, ReaderGate, ReaderLoadError, safeLine, type PageHost, type RawLoad, type ReaderCode, type ReaderResult } from '../core/igReader';
 import { EMPTY_SESSION, loadSession, saveSession, type IgSessionState } from '../core/igSession';
 import { core } from './core';
+import { IG_TEST_BUILD } from './igTestBuild';
 import { crumb } from './crumbs';
+
+/** The test host override counts only in a development build or in the CI simulator build (never in the published .ipa). */
+export function testHostAllowed(): boolean {
+  return IG_TEST_BUILD === true || (typeof __DEV__ !== 'undefined' && __DEV__ === true);
+}
 
 /** The origin of the pages. A test host works in a development build only (a release build ignores it). */
 export function currentOrigin(): string {
-  return igOrigin(core.settings.testHost, typeof __DEV__ !== 'undefined' && __DEV__ === true);
+  return igOrigin(core.settings.testHost, testHostAllowed());
 }
 
 /** True when a navigation target may load in an Instagram web view: Instagram, the test origin, or a blank page. */

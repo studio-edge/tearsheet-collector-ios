@@ -1,0 +1,15 @@
+appId: net.studioedge.tearsheet.collector
+---
+# the system question of simctl openurl (Open this app?) comes first, when it shows
+- tapOn:
+    text: "Open"
+    optional: true
+# Signed in: the gated post goes straight to the selection page.
+- extendedWaitUntil:
+    visible: "3 of 3 selected"
+    timeout: 90000
+- takeScreenshot: ig-selection-signed-in
+- tapOn: "Save 3"
+- extendedWaitUntil:
+    visible: ".*(Saved on the phone|Sent to your PC|Going back|Downloading).*"
+    timeout: 60000

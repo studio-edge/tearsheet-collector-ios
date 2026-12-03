@@ -1,0 +1,32 @@
+appId: net.studioedge.tearsheet.collector
+---
+# the system question of simctl openurl (Open this app?) comes first, when it shows
+- tapOn:
+    text: "Open"
+    optional: true
+# Round 10: a gated post is shared and he is NOT signed in: the page says why and offers the sign-in; he signs in on the MOCK page;
+# the same share goes on to the selection page; Save. (The app is already in front: the share link was opened by simctl.)
+- extendedWaitUntil:
+    visible: "Instagram needs your sign-in"
+    timeout: 90000
+- takeScreenshot: ig-offer
+- assertVisible: "Sign in to Instagram"
+- tapOn: "Sign in to Instagram"
+- extendedWaitUntil:
+    visible: "Mock sign-in"
+    timeout: 30000
+- takeScreenshot: ig-mock-signin
+- tapOn: "Log in"
+- extendedWaitUntil:
+    visible: "Done"
+    timeout: 30000
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible: "3 of 3 selected"
+    timeout: 60000
+- takeScreenshot: ig-selection-after-signin
+- tapOn: "Save 3"
+- extendedWaitUntil:
+    visible: ".*(Saved on the phone|Sent to your PC|Going back|Downloading).*"
+    timeout: 60000
+- takeScreenshot: ig-saved

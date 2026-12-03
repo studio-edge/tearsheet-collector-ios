@@ -14,6 +14,7 @@ import { buildReport } from '../diag/report';
 import { nativeBackground } from '../../modules/tearsheet-background';
 import { core } from '../native/core';
 import { crumbTail } from '../native/crumbs';
+import { IG_TEST_MARK } from '../native/igTestBuild';
 import { diagLines } from '../core/igSession';
 import { igSession, webviewCookieCount } from '../native/igWeb';
 import { runSelfTest, selfTestText } from '../native/selfTest';
@@ -98,7 +99,7 @@ export default function DiagnosticsScreen() {
         lastError: core.lastError,
         selfTest: core.lastSelfTest,
         breadcrumbs: crumbTail(60),
-        instagramSignIn: diagLines(await igSession.load(), await webviewCookieCount()),
+        instagramSignIn: diagLines(await igSession.load(), await webviewCookieCount(), IG_TEST_MARK),
         appGroupLookup: await nativeBackground?.groupReport().then((t) => JSON.parse(t)).catch((e: unknown) => String(e)),
         queue: core.queue.items.map((i) => ({ id: i.id.slice(0, 8), phase: i.phase, status: i.status, retries: i.retries, reason: i.reason, kind: i.meta?.kind, name: i.meta?.name, size: i.meta?.size, group: i.meta?.group, source: i.source.type, linkUrl: i.linkUrl, history: i.history })),
       },
