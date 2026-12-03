@@ -7,6 +7,9 @@ mkdir -p out/uitest
 UDID="$(xcrun simctl list devices booted | grep -E 'iPhone' | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')"
 echo "uitest simulator=$UDID" | tee out/uitest/log.txt
 rm -rf /tmp/uitest-out && mkdir -p /tmp/uitest-out
+# Round 9: start from a closed app (the full run leaves a system photo picker open in the app; it hid the selection page)
+xcrun simctl terminate "$UDID" net.studioedge.tearsheet.collector > /dev/null 2>&1 || true
+sleep 2
 xcrun simctl addmedia "$UDID" assets/icon.png 2>&1 | tee -a out/uitest/log.txt || true
 ruby scripts/add-ui-tests.rb 2>&1 | tee -a out/uitest/log.txt || { echo "add-ui-tests failed" | tee -a out/uitest/log.txt; exit 0; }
 WS="$(ls -d ios/*.xcworkspace | head -1)"

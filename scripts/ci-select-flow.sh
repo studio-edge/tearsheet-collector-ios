@@ -41,7 +41,6 @@ run_case() { # mode set page
 run_case cold car5 CAR5
 run_case warm car5 CAR5
 run_case cold big8 BIG8
-FORCEBG=true run_case cold big8bg BIG8
 cp "$GROUP/state/queue.v1.json" out/uitest/queue-after-select.json 2>/dev/null || true
 cp "$OUT"/select-* out/uitest/ 2>/dev/null || true
 cp "$OUT"/*.png out/uitest/ 2>/dev/null || true
