@@ -87,6 +87,7 @@ interface Job {
 
 let nextId = 1;
 let current: Job | null = null;
+let jobStart = 0;
 const queued: Job[] = [];
 const hostListeners = new Set<() => void>();
 const wake = () => {
@@ -94,6 +95,7 @@ const wake = () => {
 };
 function advance() {
   current = queued.shift() ?? null;
+  jobStart = Date.now();
   wake();
 }
 
@@ -125,6 +127,7 @@ export const nativePageHost: PageHost = {
       if (current) queued.push(job);
       else {
         current = job;
+        jobStart = Date.now();
         wake();
       }
     });
@@ -144,8 +147,20 @@ export function IgReaderHost() {
     };
   }, []);
   const job = current;
-  if (!job) return null;
+  // WARM-UP: two blank hidden web views (one with the persistent store, one without a session) stay mounted, so that the
+  // WebKit processes already run when the first real page is needed (the first page load of a process took 2 to 8 s).
+  const warm = (
+    <View pointerEvents="none" style={{ position: 'absolute', left: 0, bottom: 0, width: 1, height: 1, opacity: 0.02 }}>
+      <WebView key="warm-persistent" source={{ uri: 'about:blank' }} sharedCookiesEnabled={false} incognito={false} onShouldStartLoadWithRequest={(r) => allowedTarget(r.url)} />
+      <WebView key="warm-public" source={{ uri: 'about:blank' }} sharedCookiesEnabled={false} incognito onShouldStartLoadWithRequest={(r) => allowedTarget(r.url)} />
+    </View>
+  );
+  if (!job) return warm;
+  const t0 = jobStart;
+  const since = () => Math.max(0, Date.now() - t0);
   return (
+    <>
+    {warm}
     <View pointerEvents="none" style={{ position: 'absolute', left: 0, bottom: 0, width: 1, height: 1, opacity: 0.02 }}>
       <WebView
         key={job.id}
@@ -155,7 +170,12 @@ export function IgReaderHost() {
         incognito={job.mode === 'public'}
         javaScriptEnabled
         injectedJavaScript={pageScript(job.mode)}
-        onMessage={(e: WebViewMessageEvent) => job.done({ message: e.nativeEvent.data })}
+        onLoadStart={() => crumb(`reader web view: load start (${job.mode}) +${since()} ms`)}
+        onLoadEnd={() => crumb(`reader web view: load end (${job.mode}) +${since()} ms`)}
+        onMessage={(e: WebViewMessageEvent): void => {
+          crumb(`reader web view: message (${job.mode}) +${since()} ms`);
+          job.done({ message: e.nativeEvent.data });
+        }}
         onShouldStartLoadWithRequest={(r) => allowedTarget(r.url)}
         onHttpError={(e) => {
           if (e.nativeEvent.statusCode === 429) job.fail('rate-limited');
@@ -163,6 +183,7 @@ export function IgReaderHost() {
         onError={() => job.fail('load-error')}
       />
     </View>
+    </>
   );
 }
 

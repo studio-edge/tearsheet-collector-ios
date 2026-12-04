@@ -55,6 +55,7 @@ export async function startMockIg(opts: MockIgOptions = {}): Promise<MockIg> {
   });
   const post = (code: string): Record<string, unknown> | null => {
     const base = { code, user: { username: 'example_studio' }, caption: { text: caption } };
+    if (/^GATED[T0-9]/.test(code)) return { ...base, media_type: 8, carousel_media: [picItem(code.toLowerCase() + 'a'), vidItem(code.toLowerCase() + 'b'), picItem(code.toLowerCase() + 'c')] };
     switch (code) {
       case 'GATEDV1':
         return { ...base, ...vidItem('gv1'), product_type: 'clips' };

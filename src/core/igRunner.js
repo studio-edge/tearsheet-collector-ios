@@ -143,7 +143,7 @@ function igTick() {
     if (waited > 8000) igSend({ v: 1, state: 'nodata', diag: igDiag(texts, null, null) });
     return;
   }
-  if (document.readyState === 'complete' && waited > 2000) return igRequestOnce(ref.code, texts);
+  if (document.readyState === 'complete' && waited > 800) return igRequestOnce(ref.code, texts);
   if (waited > 12000) igSend({ v: 1, state: 'nodata', diag: igDiag(texts, null, null) });
 }
 
@@ -151,5 +151,5 @@ igTick();
 var igTimer = setInterval(function () {
   igTick();
   if (IG_SENT) clearInterval(igTimer);
-}, 400);
+}, 250);
 true;

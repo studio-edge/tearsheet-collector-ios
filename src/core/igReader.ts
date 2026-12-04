@@ -289,6 +289,7 @@ export function readerDecision(i: UseInput): UseDecision {
 export class ReaderGate {
   private shares = new Set<string>();
   private lastEnd = 0;
+  private lastBase = '';
   halted: ReaderCode | null = null;
   constructor(private now: () => number, private minGapMs = 3000) {}
 
@@ -296,9 +297,12 @@ export class ReaderGate {
   tryStart(shareKey: string): { why: 'already-read' | 'halted'; waitMs?: number } | { why: 'wait'; waitMs: number } | null {
     if (this.halted) return { why: 'halted' };
     if (this.shares.has(shareKey)) return { why: 'already-read' };
+    // the 3 s gap protects the site from fast loads of DIFFERENT posts; the two steps of one share (key `<share>:<step>`) follow at once
+    const base = shareKey.split(':')[0];
     const gap = this.now() - this.lastEnd;
-    if (this.lastEnd && gap < this.minGapMs) return { why: 'wait', waitMs: this.minGapMs - gap };
+    if (this.lastEnd && base !== this.lastBase && gap < this.minGapMs) return { why: 'wait', waitMs: this.minGapMs - gap };
     this.shares.add(shareKey);
+    this.lastBase = base;
     return null;
   }
   end(code: ReaderCode): void {

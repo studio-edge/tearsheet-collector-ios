@@ -1,6 +1,10 @@
 appId: net.studioedge.tearsheet.collector
 ---
-# the system question of simctl openurl (Open this app?) comes first, when it shows
+# the system question of simctl openurl (Open this app?): wait for it, then tap it (run 7: it was not tapped in time)
+- extendedWaitUntil:
+    visible: "Open in.*"
+    timeout: 20000
+    optional: true
 - tapOn:
     text: "Open"
     optional: true

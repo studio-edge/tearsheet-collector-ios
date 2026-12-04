@@ -2,7 +2,7 @@
 // ("Downloading from Instagram"), then back to the source app as soon as the files are on the phone. The upload runs on.
 import { Image } from 'expo-image';
 import { useEffect, useRef, useState } from 'react';
-import { Button, FlatList, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { AppState, Button, FlatList, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { itemsOfRecord, needsIgSignIn, saveButtonText, selectionText, shareProgress, slideRows, sourceName, toggled, durationText, type ShareLink, type SlideRow } from '../core/shareflow';
 import { core, type CoreState } from '../native/core';
@@ -219,7 +219,24 @@ export default function SharePage({ link, state, onClose }: Props) {
         <Text style={styles.detail}>{outcomeText(signCode)}</Text>
         {signNote ? <Text style={styles.detail}>{signNote}</Text> : null}
         <View style={styles.buttons}>
-          <Button title="Sign in to Instagram" onPress={() => { crumb('share page: sign-in tapped'); setSignOpen(true); }} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Sign in to Instagram"
+            hitSlop={12}
+            style={styles.offerButton}
+            onLayout={(e) => {
+              // evidence for the first-tap check: where the button is and what state the app is in (numbers and words only)
+              const l = e.nativeEvent.layout;
+              crumb(`share page: offer shown, button x=${Math.round(l.x)} y=${Math.round(l.y)} w=${Math.round(l.width)} h=${Math.round(l.height)}, app ${String(AppState.currentState)}, ${Date.now() - startedAt.current} ms after the page start`);
+            }}
+            onPressIn={() => crumb(`share page: sign-in press in, app ${String(AppState.currentState)}`)}
+            onPress={() => {
+              crumb('share page: sign-in tapped');
+              setSignOpen(true);
+            }}
+          >
+            <Text style={styles.offerText}>Sign in to Instagram</Text>
+          </Pressable>
           <Button title="Cancel" onPress={() => void (async () => { savedOnce.current = true; await core.cancelShare(link.id); await goBack(); })()} />
         </View>
         <IgSignInModal inline visible={signOpen} startPath={signCode === 'challenge' ? (postPath(sourceLink) ?? '/') : undefined} onClose={signInClosed} />
@@ -279,6 +296,8 @@ const styles = StyleSheet.create({
   videoMark: { position: 'absolute', left: 6, bottom: 6, backgroundColor: '#000a', borderRadius: 4, paddingHorizontal: 5 },
   number: { position: 'absolute', right: 6, bottom: 6, backgroundColor: '#000a', borderRadius: 4, paddingHorizontal: 5 },
   videoText: { color: '#fff', fontSize: 12 },
+  offerButton: { paddingVertical: 12, alignItems: 'center' },
+  offerText: { color: '#007aff', fontSize: 20 },
   title: { fontSize: 24, fontWeight: '600', textAlign: 'center' },
   track: { height: 10, borderRadius: 5, backgroundColor: '#8883', overflow: 'hidden' },
   fill: { height: 10, backgroundColor: '#007aff' },

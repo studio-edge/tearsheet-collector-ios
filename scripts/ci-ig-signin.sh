@@ -66,6 +66,25 @@ wait_group public-cold-3-items-on-server ig:PUBV1 3
 # publicPosts counts the page loads of the app fetch (one public method) AND of the web view (the public page step): 2 expected
 [ "$(ig_num publicPosts)" -ge "1" ] && [ "$(ig_num posts)" = "0" ] && pass public-step-no-sign-in-no-signed-load || fail "public loads $(ig_num publicPosts), signed loads $(ig_num posts) (wanted at least 1 and 0)"
 
+# 0b. FIRST-TAP CHECK (never signed in): 8 fresh shares, 4 cold starts and 4 warm starts, ONE tap each on "Sign in to Instagram".
+: > out/ig/tap-summary.txt
+TAP_OK=0; TAP_N=0
+for i in 1 2 3 4 5 6 7 8; do
+  mode=cold; [ $((i % 2)) = 0 ] && mode=warm
+  id="20261203-1500$(printf '%02d' $i)-TAPTRIAL$i"
+  if [ "$mode" = "warm" ]; then
+    xcrun simctl launch "$UDID" "$BUNDLE" > /dev/null 2>&1; sleep 8
+    share_warm "tap$i-$mode" "$id" "GATEDT$i" ig-tap.yaml
+  else
+    share "tap$i-$mode" "$id" "GATEDT$i" ig-tap.yaml
+  fi
+  TAP_N=$((TAP_N + 1))
+  if grep -q "PASS flow-tap$i-$mode" out/ig/status.txt; then TAP_OK=$((TAP_OK + 1)); res=OPENED; else res=NOT-OPENED; fi
+  { echo "== trial $i ($mode) $res"; awk -v id="$id" '$0 ~ ("start " id) {on=1} on && /share page: start/ && $0 !~ id {exit} on {print}' "out/ig/crumbs-tap$i-$mode.log" | cut -c1-200; } >> out/ig/tap-summary.txt
+done
+echo "FIRST-TAP: $TAP_OK of $TAP_N first taps opened the sign-in page" | tee -a out/ig/tap-summary.txt
+[ "$TAP_OK" = "$TAP_N" ] && pass first-tap-$TAP_OK-of-$TAP_N || fail "first-tap $TAP_OK of $TAP_N"
+
 # 1. not signed in: offer, sign in on the mock page, the same share goes on, Save 3
 share offer 20261203-140001-GATED1AA GATED1 ig-offer.yaml
 wait_group offer-3-items-on-server ig:GATED1 3
@@ -125,6 +144,10 @@ for l in open('out/ig/times.txt'):
             if re.search(r'choose from|sign-in needed', m.group(5)):
                 break
 PY
+
+# the speed breakdown: every breadcrumb of a share from the page start to the selection page (reader, web view, waits)
+{ echo "== breakdown =="; for c in "public-cold 20261203-140000-PUBV1AAA" "cold-signed 20261203-140002-GATED2AA" "warm-signed 20261203-140007-GATED6AA"; do set -- $c; echo "-- $1"; awk -v id="$2" '$0 ~ ("start " id) {on=1} on {print} on && /choose from|sign-in needed/ {exit}' "out/ig/crumbs-$1.log" | cut -c1-170; done; } > out/ig/breakdown.txt 2>/dev/null || true
+cat out/ig/breakdown.txt
 cat out/ig/times-summary.txt | tail -20
 cp "$GROUP_DIR/state/queue.v1.json" out/ig/queue-after.json 2>/dev/null || true
 ig_stats > out/ig/mock-ig-stats.json; inbox_stats > out/ig/inbox-stats.json

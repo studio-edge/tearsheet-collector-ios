@@ -323,6 +323,17 @@ describe('use rule', () => {
     t += 5000;
     expect(g.tryStart('c')).toBeNull();
   });
+  it('the 3 s gap is between different shares only: the two steps of one share follow at once', () => {
+    let t = 1000;
+    const g = new ReaderGate(() => t);
+    expect(g.tryStart('s1:public')).toBeNull();
+    g.end('done');
+    t += 50;
+    expect(g.tryStart('s1:signed')).toBeNull();
+    g.end('done');
+    t += 50;
+    expect(g.tryStart('s2:public')).toEqual({ why: 'wait', waitMs: 2900 });
+  });
   it('the item texts: fixed, with the sign-in offer where it helps; retry only for time-outs, load errors and 429', () => {
     expect(outcomeText('not-signed-in')).toContain('Sign in to Instagram');
     expect(outcomeText('session-ended')).toContain('sign in again');
