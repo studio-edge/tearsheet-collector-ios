@@ -280,7 +280,8 @@ export function readerDecision(i: UseInput): UseDecision {
   if (i.resolved.ok && i.resolved.slides.length > 0 && !i.resolved.videoWithheld) return { use: false, why: 'public-ok' };
   const gated = i.resolved.videoWithheld === true || /login page/.test(i.resolved.note ?? '') || (!i.resolved.ok && i.resolved.slides.length === 0 && !/rate limited/.test(i.resolved.note ?? ''));
   if (!gated) return { use: false, why: 'not-gated' };
-  if (i.appState !== 'active') return { use: false, why: 'background' };
+  // only a real 'background' blocks: the app is 'inactive' while iOS asks "Open in ...?" or switches apps (run 47297463615: trials 1, 2)
+  if (i.appState === 'background') return { use: false, why: 'background' };
   if (i.alreadyRead) return { use: false, why: 'already-read' };
   return { use: true };
 }

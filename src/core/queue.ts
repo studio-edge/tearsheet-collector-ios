@@ -816,7 +816,8 @@ export class Queue {
     // after the checks of the public route that are not about a sign-in: 429, server error, no connection
     if (r.tried.some((t) => t.status === 429)) return r;
     if (r.tried.length > 0 && r.tried.every((t) => t.status === null || t.status >= 500)) return r;
-    const state = this.env.appState?.() ?? 'active';
+    // an item that waits for its selection page is held while that page is open: the page IS the proof that the app is in front
+    const state = it.hold ? 'active' : (this.env.appState?.() ?? 'active');
     const d = readerDecision({ isInstagram: true, resolved: r, appState: state, alreadyRead: false });
     if (d.use === false) {
       // a share from the background drain: the reader waits until the app is open

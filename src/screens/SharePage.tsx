@@ -230,6 +230,7 @@ export default function SharePage({ link, state, onClose }: Props) {
               crumb(`share page: offer shown, button x=${Math.round(l.x)} y=${Math.round(l.y)} w=${Math.round(l.width)} h=${Math.round(l.height)}, app ${String(AppState.currentState)}, ${Date.now() - startedAt.current} ms after the page start`);
             }}
             onPressIn={() => crumb(`share page: sign-in press in, app ${String(AppState.currentState)}`)}
+            onPressOut={() => crumb('share page: sign-in press out')}
             onPress={() => {
               crumb('share page: sign-in tapped');
               setSignOpen(true);

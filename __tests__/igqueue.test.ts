@@ -163,3 +163,14 @@ describe('public page step in the queue', () => {
     expect(needsIgSignIn(w.q.items, ID)).toBe('not-signed-in');
   });
 });
+
+describe('app state at a cold start', () => {
+  it('a held item (selection page open) is read although the app state says background or inactive', async () => {
+    for (const appState of ['background', 'inactive']) {
+      const { w, calls } = gatedWorld({ signedIn: false, appState });
+      await add(w);
+      await w.q.resolveRecord(ofRec);
+      expect(calls.map((c) => c.step)).toEqual(['public']);
+    }
+  });
+});

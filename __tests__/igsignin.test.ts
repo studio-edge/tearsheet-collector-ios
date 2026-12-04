@@ -305,6 +305,7 @@ describe('use rule', () => {
     expect(readerDecision({ ...base, resolved: { ok: false, slides: [], note: 'login page' } })).toEqual({ use: true });
     // the public page step needs no sign-in: the decision does not look at it
     expect(readerDecision({ ...base, appState: 'background' })).toEqual({ use: false, why: 'background' });
+    expect(readerDecision({ ...base, appState: 'inactive' })).toEqual({ use: true });
     expect(readerDecision({ ...base, alreadyRead: true })).toEqual({ use: false, why: 'already-read' });
   });
   it('the gate: one load for one share, 3 seconds between loads, stop after a check, an ended session or a 429', () => {
