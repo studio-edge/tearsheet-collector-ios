@@ -332,7 +332,7 @@ describe('use rule', () => {
     expect(g.tryStart('s1:signed')).toBeNull();
     g.end('done');
     t += 50;
-    expect(g.tryStart('s2:public')).toEqual({ why: 'wait', waitMs: 2900 });
+    expect(g.tryStart('s2:public')).toEqual({ why: 'wait', waitMs: 2950 });
   });
   it('the item texts: fixed, with the sign-in offer where it helps; retry only for time-outs, load errors and 429', () => {
     expect(outcomeText('not-signed-in')).toContain('Sign in to Instagram');
