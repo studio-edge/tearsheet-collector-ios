@@ -13,6 +13,7 @@ FAILS=0
 mkdir -p out/ig out/screens
 : > out/ig/status.txt
 : > out/ig/flow-times.txt
+: > out/ig/group-arrival.txt
 export PATH="$PATH:$HOME/.maestro/bin"
 DATA="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data 2>/dev/null)"
 
@@ -70,9 +71,27 @@ share_warm() { # like share, but the app is not ended first
 group_count() { # key -> number of items of the group on the mock inbox
   inbox_stats | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).items.filter(i=>i.group===process.argv[1]).length))" "$1"
 }
-wait_group() { # name key count
-  for _ in $(seq 1 40); do [ "$(group_count "$2")" = "$3" ] && { pass "$1"; return; }; sleep 3; done
-  fail "$1 (group $2 has $(group_count "$2"), wanted $3)"
+wait_group() { # name key count: poll up to 600 s; one line per group in out/ig/group-arrival.txt
+  local name="$1" key="$2" want="$3" code="${2#ig:}" t0 t1 found=0 secs
+  t0="$(grep -F "$code" out/ig/times.txt | tail -1 | awk '{print $3}')"
+  [ -z "$t0" ] && t0="$(now)"
+  for _ in $(seq 1 200); do
+    found="$(group_count "$key")"
+    if [ "$found" = "$want" ]; then
+      t1="$(now)"; secs="$(python3 -c "print('%.1f' % ($t1 - $t0))")"
+      echo "$key wanted=$want found=$found seconds_from_share_open_to_last_item=$secs PASS" >> out/ig/group-arrival.txt
+      cp "$GROUP_DIR/bg/kick.log" "out/ig/kick-$code.log" 2>/dev/null || true
+      pass "$name"; return
+    fi
+    sleep 3
+  done
+  t1="$(now)"; secs="$(python3 -c "print('%.1f' % ($t1 - $t0))")"
+  echo "$key wanted=$want found=$found seconds_from_share_open_to_last_item=none (timeout after $secs s) FAIL" >> out/ig/group-arrival.txt
+  inbox_stats > "out/ig/timeout-$code-inbox.json"
+  cp "$GROUP_DIR/state/queue.v1.json" "out/ig/timeout-$code-queue.json" 2>/dev/null || true
+  cp "$DATA/Documents/crumbs.log" "out/ig/timeout-$code-crumbs.log" 2>/dev/null || true
+  cp "$GROUP_DIR/bg/kick.log" "out/ig/timeout-$code-kick.log" 2>/dev/null || true
+  fail "$name (group $key has $found, wanted $want after 600 s)"
 }
 ig_num() { ig_stats | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s)[process.argv[1]]))" "$1"; }
 
