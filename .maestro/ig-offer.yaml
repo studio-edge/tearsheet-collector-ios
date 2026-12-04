@@ -5,9 +5,11 @@ appId: net.studioedge.tearsheet.collector
     visible: "Open in.*"
     timeout: 20000
     optional: true
-- tapOn:
-    text: "Open"
-    optional: true
+- runFlow:
+    when:
+      visible: "Open in.*"
+    commands:
+      - tapOn: "Open"
 # Round 10: a gated post is shared and he is NOT signed in: the page says why and offers the sign-in; he signs in on the MOCK page;
 # the same share goes on to the selection page; Save. (The app is already in front: the share link was opened by simctl.)
 - extendedWaitUntil:

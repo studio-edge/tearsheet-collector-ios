@@ -10,6 +10,7 @@ import { crumb } from '../native/crumbs';
 import { postRefFromUrl } from '../core/igParse';
 import { outcomeText, type ReaderCode } from '../core/igReader';
 import { confirmSignedIn } from '../native/igWeb';
+import IgOfferButton from './IgOfferButton';
 import IgSignInModal from './IgSignInModal';
 import { returnToSource } from '../native/returnApp';
 import { Text } from '../ui/Themed';
@@ -73,9 +74,19 @@ export default function SharePage({ link, state, onClose }: Props) {
     }
   };
 
+  /** Opens the sign-in view once (touch down and touch up both call this; the second call does nothing). */
+  const signOpenRef = useRef(false);
+  const openSignIn = (source: 'press-in' | 'press') => {
+    if (signOpenRef.current) return;
+    signOpenRef.current = true;
+    crumb(`share page: sign-in view opens by ${source}`);
+    setSignOpen(true);
+  };
+
   /** The sign-in view closed: if he is signed in, the SAME share goes on (the post is read again, once). */
   const signInClosed = async (left: boolean) => {
     setSignOpen(false);
+    signOpenRef.current = false;
     if (!left) return setSignNote('The sign-in was not completed.');
     setSignNote('Checking the sign-in...');
     const ok = await confirmSignedIn();
@@ -219,25 +230,12 @@ export default function SharePage({ link, state, onClose }: Props) {
         <Text style={styles.detail}>{outcomeText(signCode)}</Text>
         {signNote ? <Text style={styles.detail}>{signNote}</Text> : null}
         <View style={styles.buttons}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Sign in to Instagram"
-            hitSlop={12}
-            style={styles.offerButton}
-            onLayout={(e) => {
-              // evidence for the first-tap check: where the button is and what state the app is in (numbers and words only)
-              const l = e.nativeEvent.layout;
-              crumb(`share page: offer shown, button x=${Math.round(l.x)} y=${Math.round(l.y)} w=${Math.round(l.width)} h=${Math.round(l.height)}, app ${String(AppState.currentState)}, ${Date.now() - startedAt.current} ms after the page start`);
-            }}
-            onPressIn={() => crumb(`share page: sign-in press in, app ${String(AppState.currentState)}`)}
-            onPressOut={() => crumb('share page: sign-in press out')}
-            onPress={() => {
-              crumb('share page: sign-in tapped');
-              setSignOpen(true);
-            }}
-          >
-            <Text style={styles.offerText}>Sign in to Instagram</Text>
-          </Pressable>
+          <IgOfferButton
+            log={crumb}
+            appState={() => String(AppState.currentState)}
+            onOpen={openSignIn}
+            onShown={(l) => crumb(`share page: offer shown, button x=${Math.round(l.x)} y=${Math.round(l.y)} w=${Math.round(l.width)} h=${Math.round(l.height)}, app ${String(AppState.currentState)}, ${Date.now() - startedAt.current} ms after the page start`)}
+          />
           <Button title="Cancel" onPress={() => void (async () => { savedOnce.current = true; await core.cancelShare(link.id); await goBack(); })()} />
         </View>
         <IgSignInModal inline visible={signOpen} startPath={signCode === 'challenge' ? (postPath(sourceLink) ?? '/') : undefined} onClose={signInClosed} />
@@ -297,8 +295,6 @@ const styles = StyleSheet.create({
   videoMark: { position: 'absolute', left: 6, bottom: 6, backgroundColor: '#000a', borderRadius: 4, paddingHorizontal: 5 },
   number: { position: 'absolute', right: 6, bottom: 6, backgroundColor: '#000a', borderRadius: 4, paddingHorizontal: 5 },
   videoText: { color: '#fff', fontSize: 12 },
-  offerButton: { paddingVertical: 12, alignItems: 'center' },
-  offerText: { color: '#007aff', fontSize: 20 },
   title: { fontSize: 24, fontWeight: '600', textAlign: 'center' },
   track: { height: 10, borderRadius: 5, backgroundColor: '#8883', overflow: 'hidden' },
   fill: { height: 10, backgroundColor: '#007aff' },

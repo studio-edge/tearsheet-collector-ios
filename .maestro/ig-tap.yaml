@@ -5,9 +5,11 @@ appId: net.studioedge.tearsheet.collector
     visible: "Open in.*"
     timeout: 20000
     optional: true
-- tapOn:
-    text: "Open"
-    optional: true
+- runFlow:
+    when:
+      visible: "Open in.*"
+    commands:
+      - tapOn: "Open"
 # FIRST-TAP CHECK: the offer shows, ONE tap on "Sign in to Instagram" (no retry), the sign-in page must open within 30 s.
 - extendedWaitUntil:
     visible: "Instagram needs your sign-in"

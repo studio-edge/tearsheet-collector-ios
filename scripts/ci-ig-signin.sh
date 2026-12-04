@@ -85,7 +85,7 @@ wait_group public-cold-3-items-on-server ig:PUBV1 3
 
 # 0b. FIRST-TAP CHECK (never signed in): 8 fresh shares, 4 cold starts and 4 warm starts, ONE tap each on "Sign in to Instagram".
 : > out/ig/tap-summary.txt
-TAP_OK=0; TAP_N=0
+TAP_OK=0; TAP_N=0; OFFER_N=0
 for i in 1 2 3 4 5 6 7 8; do
   mode=cold; [ $((i % 2)) = 0 ] && mode=warm
   id="20261203-1500$(printf '%02d' $i)-TAPTRIAL$i"
@@ -97,8 +97,11 @@ for i in 1 2 3 4 5 6 7 8; do
   fi
   TAP_N=$((TAP_N + 1))
   if grep -q "PASS flow-tap$i-$mode" out/ig/status.txt; then TAP_OK=$((TAP_OK + 1)); res=OPENED; else res=NOT-OPENED; fi
-  { echo "== trial $i ($mode) $res"; awk -v id="$id" '$0 ~ ("start " id) {on=1} on && /share page: start/ && $0 !~ id {exit} on {print}' "out/ig/crumbs-tap$i-$mode.log" | cut -c1-200; } >> out/ig/tap-summary.txt
+  trial_lines="$(awk -v id="$id" '$0 ~ ("start " id) {on=1} on && /share page: start/ && $0 !~ id {exit} on {print}' "out/ig/crumbs-tap$i-$mode.log" | cut -c1-200)"
+  if echo "$trial_lines" | grep -q "offer shown"; then OFFER_N=$((OFFER_N + 1)); fi
+  { echo "== trial $i ($mode) $res"; echo "$trial_lines"; } >> out/ig/tap-summary.txt
 done
+echo "OFFER: $OFFER_N of $TAP_N trials showed the offer" | tee -a out/ig/tap-summary.txt
 echo "FIRST-TAP: $TAP_OK of $TAP_N first taps opened the sign-in page" | tee -a out/ig/tap-summary.txt
 [ "$TAP_OK" = "$TAP_N" ] && pass first-tap-$TAP_OK-of-$TAP_N || fail "first-tap $TAP_OK of $TAP_N"
 

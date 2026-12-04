@@ -5,9 +5,11 @@ appId: net.studioedge.tearsheet.collector
     visible: "Open in.*"
     timeout: 20000
     optional: true
-- tapOn:
-    text: "Open"
-    optional: true
+- runFlow:
+    when:
+      visible: "Open in.*"
+    commands:
+      - tapOn: "Open"
 # The session ended at the site: the reader sees the sign-in page; the page says so; he signs in again; the same share goes on.
 - extendedWaitUntil:
     visible: ".*sign-in ended.*"

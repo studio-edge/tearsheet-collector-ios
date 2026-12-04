@@ -5,9 +5,11 @@ appId: net.studioedge.tearsheet.collector
     visible: "Open in.*"
     timeout: 20000
     optional: true
-- tapOn:
-    text: "Open"
-    optional: true
+- runFlow:
+    when:
+      visible: "Open in.*"
+    commands:
+      - tapOn: "Open"
 # COLD START, NOT signed in: the public page step gives the media; no sign-in offer; the selection page shows 3 of 3.
 - extendedWaitUntil:
     visible: "Save 3"

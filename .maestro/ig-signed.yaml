@@ -5,9 +5,11 @@ appId: net.studioedge.tearsheet.collector
     visible: "Open in.*"
     timeout: 20000
     optional: true
-- tapOn:
-    text: "Open"
-    optional: true
+- runFlow:
+    when:
+      visible: "Open in.*"
+    commands:
+      - tapOn: "Open"
 # Signed in: the gated post goes straight to the selection page.
 - extendedWaitUntil:
     visible: "Save 3"

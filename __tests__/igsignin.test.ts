@@ -466,6 +466,13 @@ describe('code rules (source scan)', () => {
   it('no web view loads an about:blank address (react-native-webview treats it as a file and the app crashes: run 47278419001)', () => {
     for (const f of files) expect(text(f)).not.toMatch(/uri:\s*['"]about:blank['"]/);
   });
+  it('the offer page is not remounted by events: no key on the offer, a repeated share-link event is ignored', () => {
+    const sp = text(join(root, 'src/screens/SharePage.tsx'));
+    const offer = sp.slice(sp.indexOf("phase === 'signin' && signCode"), sp.indexOf('// ---- reading and saving ----'));
+    expect(offer).not.toMatch(/key=/);
+    expect(offer).toContain('<IgOfferButton');
+    expect(text(join(root, 'App.tsx'))).toContain('handled.current.has(link.id)');
+  });
   it('the native module returns numbers only', () => {
     const t = text(join(root, 'modules/tearsheet-websession/ios/TearsheetWebSessionModule.swift'));
     expect(t).not.toMatch(/\.name|\.value|\.domain/);
