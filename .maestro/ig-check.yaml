@@ -9,8 +9,11 @@ appId: net.studioedge.tearsheet.collector
     visible: ".*security check.*"
     timeout: 90000
 - takeScreenshot: ig-check-offer
-- tapOn: "Sign in to Instagram"
-- extendedWaitUntil:
-    visible: "Mock security check"
-    timeout: 90000
+- retry:
+    maxRetries: 4
+    commands:
+      - tapOn: "Sign in to Instagram"
+      - extendedWaitUntil:
+          visible: "Mock security check"
+          timeout: 20000
 - takeScreenshot: ig-check-webview
