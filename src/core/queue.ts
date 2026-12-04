@@ -66,7 +66,7 @@ export interface QueueEnv {
    * Round 10 (B82): the signed-in page reader. Used only for an Instagram post that the public route did not give, while the
    * app is in front (a page load needs a web view), once for one share. Not given = never used.
    */
-  igReader?: { signedIn(): Promise<boolean>; read(pageUrl: string, shareKey: string): Promise<ReaderResult>; /** "Try again" is a new act of his: the share may be read once more. */ forget?(shareKey: string): void };
+  igReader?: { signedIn(): Promise<boolean>; read(pageUrl: string, shareKey: string, step: 'public' | 'signed'): Promise<ReaderResult>; /** "Try again" is a new act of his: the share may be read once more. */ forget?(shareKey: string): void };
 }
 
 const HOLD_MS = 120_000;
@@ -816,18 +816,31 @@ export class Queue {
     // after the checks of the public route that are not about a sign-in: 429, server error, no connection
     if (r.tried.some((t) => t.status === 429)) return r;
     if (r.tried.length > 0 && r.tried.every((t) => t.status === null || t.status >= 500)) return r;
-    const signedIn = await reader.signedIn();
     const state = this.env.appState?.() ?? 'active';
-    const d = readerDecision({ isInstagram: true, resolved: r, signedIn, appState: state, alreadyRead: false });
+    const d = readerDecision({ isInstagram: true, resolved: r, appState: state, alreadyRead: false });
     if (d.use === false) {
-      if (d.why === 'not-signed-in') throw new ItemError(outcomeText('not-signed-in'), false);
       // a share from the background drain: the reader waits until the app is open
-      if (d.why === 'background') throw new ItemError('Instagram gives this post only to a signed-in viewer. The phone reads it when the app is open.', true, 30_000);
+      if (d.why === 'background') throw new ItemError('The post page needs the app to be open. The phone reads it when the app is open.', true, 30_000);
       return r;
     }
-    const t0 = this.env.now();
-    const res = await reader.read(r.pageUrl || url, it.recordDir ?? it.id);
-    this.note(it, 'signed-in reader', `${res.code}, ${res.items} item(s), ${res.route ?? 'no route'}, ${this.env.now() - t0} ms`);
+    const key = it.recordDir ?? it.id;
+    const step = async (which: 'public' | 'signed') => {
+      const t0 = this.env.now();
+      const res = await reader.read(r.pageUrl || url, key, which);
+      this.note(it, which === 'public' ? 'public page step' : 'signed-in step', `${res.code}, ${res.items} item(s), ${res.route ?? 'no route'}, ${this.env.now() - t0} ms`);
+      return res;
+    };
+    // 1. PUBLIC PAGE STEP: no sign-in needed. The page itself may hold the media.
+    const pub = await step('public');
+    if (pub.code === 'done' && pub.resolved) return pub.resolved;
+    if (pub.code === 'rate-limited') {
+      const e = itemErrorFor(pub.code);
+      throw new ItemError(e.text, e.retryable, e.retryAfterMs);
+    }
+    // 2. no sign-in: stop, with the offer
+    if (!(await reader.signedIn())) throw new ItemError(outcomeText('not-signed-in'), false);
+    // 3. SIGNED-IN STEP
+    const res = await step('signed');
     if (res.code === 'done' && res.resolved) return res.resolved;
     const e = itemErrorFor(res.code);
     throw new ItemError(e.text, e.retryable, e.retryAfterMs);
@@ -859,7 +872,7 @@ export class Queue {
     this.note(it, 'resolve', r.ok ? `${r.slides.length} slide(s)` : `no media (${r.note ?? 'none'})`, { native: JSON.stringify(r.tried).slice(0, 400) });
     if (r.videoWithheld) {
       // Round 6: a video post must give the video. The cover picture is never saved as if it were the post.
-      throw new ItemError('Instagram does not give this video without a sign-in. Open the post in the browser, or try again later.', false);
+      throw new ItemError(outcomeText('not-signed-in'), false);
     }
     if (r.blocked) throw new ItemError(r.blocked, false);
     if (!r.ok && r.tried.some((t) => t.status === 429)) {

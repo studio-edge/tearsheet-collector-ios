@@ -39,10 +39,12 @@ export class MockWebHost implements PageHost {
   loads: string[] = [];
   /** The headers of every request that the page script made through fetch. */
   scriptRequests: { url: string; headers: Record<string, string> }[] = [];
+  /** The pages that were loaded in the session-less (public) mode. */
+  publicLoads: string[] = [];
   /** Every message that the page script posted. */
   messages: string[] = [];
   /** Simulated time: the page script waits 2 s before its one request; the fake clock runs 100x faster. */
-  constructor(public origin: string, private scriptOverride?: (mode: 'post' | 'probe') => string) {}
+  constructor(public origin: string, private scriptOverride?: (mode: 'post' | 'probe' | 'public') => string) {}
 
   private cookieHeader(): string {
     return [...this.jar.values()].map((c) => `${c.name}=${c.value}`).join('; ');
@@ -80,8 +82,22 @@ export class MockWebHost implements PageHost {
     throw new ReaderLoadError('load-error');
   }
 
-  async load(url: string, mode: 'post' | 'probe', timeoutMs: number): Promise<RawLoad> {
+  /** Mode 'public' = a web view without any session (incognito): an empty jar, nothing is kept. */
+  async load(url: string, mode: 'post' | 'probe' | 'public', timeoutMs: number): Promise<RawLoad> {
     void timeoutMs;
+    const realJar = this.jar;
+    if (mode === 'public') {
+      this.jar = new Map();
+      this.publicLoads.push(url);
+    }
+    try {
+      return await this.loadIn(url, mode);
+    } finally {
+      this.jar = realJar;
+    }
+  }
+
+  private async loadIn(url: string, mode: 'post' | 'probe' | 'public'): Promise<RawLoad> {
     const { finalUrl, reply } = await this.get(url);
     if (reply.status === 429) throw new ReaderLoadError('rate-limited');
     const u = new URL(finalUrl);
@@ -93,7 +109,11 @@ export class MockWebHost implements PageHost {
       window: { ReactNativeWebView: { postMessage: (t: string) => posted.push(t) }, __IG_MODE: undefined },
       document: {
         readyState: 'complete',
-        querySelectorAll: () => blocks.map((t) => ({ textContent: t })),
+        querySelectorAll: (sel: string) => {
+          if (sel === 'meta') return [...reply.body.matchAll(/<meta property="([^"]*)" content="([^"]*)">/g)].map((m) => ({ getAttribute: (n: string) => (n === 'property' ? m[1] : n === 'content' ? m[2] : null) }));
+          if (sel === 'video') return [...reply.body.matchAll(/<video src="([^"]*)"/g)].map((m) => ({ getAttribute: (n: string) => (n === 'src' ? m[1] : null) }));
+          return blocks.map((t) => ({ textContent: t }));
+        },
         // The page script sees only the cookies that are not HttpOnly.
         get cookie() {
           return [...self.jar.values()].filter((c) => !c.httpOnly).map((c) => `${c.name}=${c.value}`).join('; ');

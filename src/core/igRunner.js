@@ -90,6 +90,38 @@ function igRequestOnce(code, texts) {
     });
 }
 
+/** A video address that the public page holds in a video element or in the page meta data (https or http address only). */
+function igPublicVideo() {
+  var vidUrl = null;
+  var route = null;
+  var cover = null;
+  var metas = document.querySelectorAll('meta');
+  for (var i = 0; i < metas.length; i++) {
+    var prop = metas[i].getAttribute('property') || metas[i].getAttribute('name') || '';
+    var content = metas[i].getAttribute('content') || '';
+    if (!/^https?:\/\//.test(content)) continue;
+    if ((prop === 'og:video:secure_url' || prop === 'og:video') && !vidUrl) {
+      vidUrl = content;
+      route = 'page-meta';
+    }
+    if (prop === 'og:image' && !cover) cover = content;
+  }
+  if (!vidUrl) {
+    var vids = document.querySelectorAll('video');
+    for (var j = 0; j < vids.length; j++) {
+      var src = vids[j].getAttribute('src') || '';
+      if (/^https?:\/\//.test(src)) {
+        vidUrl = src;
+        route = 'video-element';
+        break;
+      }
+    }
+  }
+  if (!vidUrl) return null;
+  var ref = postRefFromUrl(location.href);
+  return { v: 1, state: 'done', route: route, code: ref ? ref.code : undefined, unreadable: 0, slides: [{ kind: 'video', url: vidUrl, width: 0, height: 0, cover: cover || undefined }] };
+}
+
 function igTick() {
   if (IG_SENT) return;
   var st = igPathState();
@@ -104,6 +136,13 @@ function igTick() {
   if (post && post.ok) return igSend(igMessage('done', 'page-data', post, null));
   if (post && post.videosUnreadable) return igSend(igMessage('novideo', 'page-data', post, null));
   var waited = Date.now() - IG_START;
+  if (IG_MODE === 'public') {
+    // PUBLIC PAGE STEP: no sign-in, NO extra request. The page data, else a video address that the page itself holds.
+    var found = document.readyState === 'complete' ? igPublicVideo() : null;
+    if (found) return igSend(found);
+    if (waited > 8000) igSend({ v: 1, state: 'nodata', diag: igDiag(texts, null, null) });
+    return;
+  }
   if (document.readyState === 'complete' && waited > 2000) return igRequestOnce(ref.code, texts);
   if (waited > 12000) igSend({ v: 1, state: 'nodata', diag: igDiag(texts, null, null) });
 }

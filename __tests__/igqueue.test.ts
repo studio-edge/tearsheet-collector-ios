@@ -9,16 +9,17 @@ const ID = REC.split('/').pop()!;
 const ofRec = (i: QueueItem) => i.recordDir === REC;
 const SHARED = 'https://www.instagram.com/reel/GATED1/';
 
-function gatedWorld(opts: { signedIn: boolean; appState?: string; result?: ReaderResult }) {
+function gatedWorld(opts: { signedIn: boolean; appState?: string; result?: ReaderResult; pub?: ReaderResult }) {
   const w = world();
   const media = { __typename: 'GraphVideo', shortcode: 'GATED1', display_url: 'http://h.test/cover.png', owner: { username: 'example_reels' } };
   w.webPages.set(embedUrl('GATED1'), { status: 200, body: `<html><body><script>${JSON.stringify({ contextJSON: JSON.stringify({ gql_data: { shortcode_media: media } }) })}</script></body></html>` });
-  const calls: { url: string; key: string }[] = [];
+  const calls: { url: string; key: string; step?: string }[] = [];
   w.env.appState = () => opts.appState ?? 'active';
   w.env.igReader = {
     signedIn: async () => opts.signedIn,
-    read: async (url, key) => {
-      calls.push({ url, key });
+    read: async (url, key, step) => {
+      calls.push({ url, key, step });
+      if (step === 'public') return opts.pub ?? { code: 'public-no-media', step: 'public-page', items: 0, ms: 3 };
       return opts.result ?? { code: 'unknown-shape', items: 0, ms: 5 };
     },
   };
@@ -51,18 +52,18 @@ describe('queue hook of the signed-in reader', () => {
     const { w, calls } = gatedWorld({ signedIn: true, result: doneResult });
     await add(w);
     await w.q.resolveRecord(ofRec);
-    expect(calls).toEqual([{ url: SHARED, key: REC }]);
+    expect(calls).toEqual([{ url: SHARED, key: REC, step: 'public' }, { url: SHARED, key: REC, step: 'signed' }]);
     expect(w.q.items).toHaveLength(2);
     expect(w.q.items.map((i) => i.pending?.kind)).toEqual(['video', 'image']);
     expect(w.q.items.every((i) => i.hold)).toBe(true);
     expect(w.q.items[0].pending?.group).toEqual({ key: 'ig:GATED1', index: 1, count: 2 });
-    expect(w.q.items[0].history?.some((h) => h.step === 'signed-in reader')).toBe(true);
+    expect(w.q.items[0].history?.some((h) => h.step === 'signed-in step')).toBe(true);
   });
   it('not signed in: the item says why, the page can offer the sign-in, the reader is not called', async () => {
     const { w, calls } = gatedWorld({ signedIn: false });
     await add(w);
     await w.q.resolveRecord(ofRec);
-    expect(calls).toHaveLength(0);
+    expect(calls.map((c) => c.step)).toEqual(['public']); // the public page step ran, the signed-in step did not
     expect(w.q.items[0].status).toBe('attention');
     expect(w.q.items[0].reason).toBe(outcomeText('not-signed-in'));
     expect(needsIgSignIn(w.q.items, ID)).toBe('not-signed-in');
@@ -73,11 +74,12 @@ describe('queue hook of the signed-in reader', () => {
     await w.q.resolveRecord(ofRec);
     expect(needsIgSignIn(w.q.items, ID)).toBe('not-signed-in');
     // he signs in
-    w.env.igReader = { signedIn: async () => true, read: async (url, key) => (calls.push({ url, key }), doneResult) };
+    w.env.igReader = { signedIn: async () => true, read: async (url, key, step) => (calls.push({ url, key, step }), step === 'public' ? { code: 'public-no-media', items: 0, ms: 1 } : doneResult) };
+    calls.length = 0;
     await w.q.reopenHeld(ofRec);
     expect(needsIgSignIn(w.q.items, ID)).toBeNull();
     await w.q.resolveRecord(ofRec);
-    expect(calls).toHaveLength(1);
+    expect(calls.map((c) => c.step)).toEqual(['public', 'signed']);
     expect(w.q.items).toHaveLength(2);
   });
   it('never in the background: the item waits (retry), the reader is not called', async () => {
@@ -127,12 +129,37 @@ describe('Try again of an OLD attention item', () => {
     it.reason = 'Instagram does not give this video without a sign-in. Open the post in the browser, or try again later.';
     expect(it.status).toBe('attention');
     const forgotten: string[] = [];
-    w.env.igReader = { signedIn: async () => true, read: async (url, key) => (calls.push({ url, key }), doneResult), forget: (k) => void forgotten.push(k) };
+    w.env.igReader = { signedIn: async () => true, read: async (url, key, step) => (calls.push({ url, key, step }), step === 'public' ? { code: 'public-no-media', items: 0, ms: 1 } : doneResult), forget: (k) => void forgotten.push(k) };
     it.hold = false; // an old item: its selection page is long gone
     await w.q.retry(it.id);
     expect(forgotten).toEqual([REC]);
     await w.q.run();
-    expect(calls).toHaveLength(1);
+    expect(calls.map((c) => c.step).slice(-2)).toEqual(['public', 'signed']);
     expect(w.q.items.length).toBe(2);
+  });
+});
+
+describe('public page step in the queue', () => {
+  it('(a) not signed in, the public page gives the media: the items arrive, the signed-in step does not run, no sign-in asked', async () => {
+    const { w, calls } = gatedWorld({ signedIn: false, pub: doneResult });
+    await add(w);
+    await w.q.resolveRecord(ofRec);
+    expect(calls.map((c) => c.step)).toEqual(['public']);
+    expect(w.q.items).toHaveLength(2);
+    expect(needsIgSignIn(w.q.items, ID)).toBeNull();
+  });
+  it('(c) signed in, the public page step answers: the signed-in step does not run', async () => {
+    const { w, calls } = gatedWorld({ signedIn: true, pub: doneResult, result: doneResult });
+    await add(w);
+    await w.q.resolveRecord(ofRec);
+    expect(calls.map((c) => c.step)).toEqual(['public']);
+    expect(w.q.items).toHaveLength(2);
+  });
+  it('(b) not signed in, a wall: attention with the new text and the sign-in offer; the old text is gone', async () => {
+    const { w } = gatedWorld({ signedIn: false });
+    await add(w);
+    await w.q.resolveRecord(ofRec);
+    expect(w.q.items[0].reason).toBe('The app found no video on the public page. Sign in to Instagram in Settings, or try again.');
+    expect(needsIgSignIn(w.q.items, ID)).toBe('not-signed-in');
   });
 });

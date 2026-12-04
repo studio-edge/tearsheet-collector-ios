@@ -132,7 +132,7 @@ export async function resolveInstagram(sharedUrlIn: string, fetchFn: FetchFn, pa
   }
   if (coverFallback) {
     result.videoWithheld = true;
-    result.note = 'Instagram does not give this video without a sign-in';
+    result.note = 'the public methods gave the cover only';
     return result;
   }
   result.note = 'no media found by any method';

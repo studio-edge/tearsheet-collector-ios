@@ -1,0 +1,16 @@
+appId: net.studioedge.tearsheet.collector
+---
+# the system question of simctl openurl (Open this app?) comes first, when it shows
+- tapOn:
+    text: "Open"
+    optional: true
+# COLD START, NOT signed in: the public page step gives the media; no sign-in offer; the selection page shows 3 of 3.
+- extendedWaitUntil:
+    visible: ".*3 of 3.*"
+    timeout: 90000
+- assertNotVisible: "Sign in to Instagram"
+- takeScreenshot: ig-public-selection
+- tapOn: "Save 3"
+- extendedWaitUntil:
+    visible: ".*(Saved on the phone|Sent to your PC|Going back|Downloading).*"
+    timeout: 60000

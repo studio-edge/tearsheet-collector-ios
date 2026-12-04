@@ -207,6 +207,49 @@ describe('reader outcomes', () => {
   });
 });
 
+describe('public page step (no sign-in)', () => {
+  it('(a) not signed in: a public post gives its slides from the page data; no request from the script; a session-less load', async () => {
+    const host = new MockWebHost(mock.origin);
+    const r = await readSignedInPost(post('p', 'PUBV1'), deps(host), 'public-page');
+    expect(r.code).toBe('done');
+    expect(r.step).toBe('public-page');
+    expect(r.route).toBe('page-data');
+    expect(r.resolved!.slides.map((s) => s.kind)).toEqual(['image', 'video', 'image']);
+    expect(r.resolved!.methodId).toBe('public-page:page-data');
+    expect(host.scriptRequests.length).toBe(0);
+    expect(host.publicLoads.length).toBe(1);
+  });
+  it('a public page that holds only meta data: the video address of og:video, with the og:image as its cover', async () => {
+    const host = new MockWebHost(mock.origin);
+    const r = await readSignedInPost(post('reel', 'PUBM1'), deps(host), 'public-page');
+    expect(r.code).toBe('done');
+    expect(r.route).toBe('page-meta');
+    expect(r.resolved!.slides).toEqual([{ url: `${mock.origin}/media/pm1.mp4`, kind: 'video', cover: `${mock.origin}/media/pm1cover.jpg`, duration: undefined }]);
+  });
+  it('(b) a sign-in wall: no media, public-no-media with the offer text; no request from the script', async () => {
+    const host = new MockWebHost(mock.origin);
+    const r = await readSignedInPost(post('p', 'GATED1'), deps(host), 'public-page');
+    expect(r.code).toBe('public-no-media');
+    expect(r.step).toBe('public-page');
+    expect(outcomeText(r.code)).toBe('The app found no video on the public page. Sign in to Instagram in Settings, or try again.');
+    expect(host.scriptRequests.length).toBe(0);
+  });
+  it('the public step holds no session: a signed-in phone still meets the wall in the public step, and the signed-in step gets the slides', async () => {
+    const host = await signedInHost();
+    const pub = await readSignedInPost(post('p', 'GATED1'), deps(host), 'public-page');
+    expect(pub.code).toBe('public-no-media');
+    const signed = await readSignedInPost(post('p', 'GATED1'), deps(host), 'signed-in');
+    expect(signed.code).toBe('done');
+    expect(signed.step).toBe('signed-in');
+  });
+  it('the public step never makes the extra request, also when the page has no data (page shape not known: key names and counts)', async () => {
+    const host = new MockWebHost(mock.origin);
+    const r = await readSignedInPost(post('p', 'SHAPE001'), deps(host), 'public-page');
+    expect(r.code).toBe('public-no-media');
+    expect(host.scriptRequests.length).toBe(0);
+  });
+});
+
 describe('message check', () => {
   const ok = { v: 1, state: 'done', route: 'page-data', slides: [{ kind: 'image', url: 'https://x.cdn.example.com/a.jpg', width: 1, height: 1 }] };
   it('keeps the contract fields and drops all others', () => {
@@ -253,14 +296,14 @@ describe('origin override (tests only)', () => {
 
 describe('use rule', () => {
   const gatedReel = { ok: false, videoWithheld: true, slides: [], note: undefined as string | undefined };
-  const base = { isInstagram: true, resolved: gatedReel, signedIn: true, appState: 'active', alreadyRead: false };
+  const base = { isInstagram: true, resolved: gatedReel, appState: 'active', alreadyRead: false };
   it('uses the reader only for a gated Instagram post, signed in, app in front, once', () => {
     expect(readerDecision(base)).toEqual({ use: true });
     expect(readerDecision({ ...base, isInstagram: false })).toEqual({ use: false, why: 'not-instagram' });
     expect(readerDecision({ ...base, resolved: { ok: true, slides: [{ url: 'u', kind: 'image' }] } })).toEqual({ use: false, why: 'public-ok' });
     expect(readerDecision({ ...base, resolved: { ok: false, slides: [], note: 'rate limited (429)' } })).toEqual({ use: false, why: 'not-gated' });
     expect(readerDecision({ ...base, resolved: { ok: false, slides: [], note: 'login page' } })).toEqual({ use: true });
-    expect(readerDecision({ ...base, signedIn: false })).toEqual({ use: false, why: 'not-signed-in' });
+    // the public page step needs no sign-in: the decision does not look at it
     expect(readerDecision({ ...base, appState: 'background' })).toEqual({ use: false, why: 'background' });
     expect(readerDecision({ ...base, alreadyRead: true })).toEqual({ use: false, why: 'already-read' });
   });
@@ -281,7 +324,7 @@ describe('use rule', () => {
     expect(g.tryStart('c')).toBeNull();
   });
   it('the item texts: fixed, with the sign-in offer where it helps; retry only for time-outs, load errors and 429', () => {
-    expect(outcomeText('not-signed-in')).toContain('sign in');
+    expect(outcomeText('not-signed-in')).toContain('Sign in to Instagram');
     expect(outcomeText('session-ended')).toContain('sign in again');
     const codes: ReaderCode[] = ['done', 'not-signed-in', 'session-ended', 'challenge', 'unknown-shape', 'no-video', 'timeout', 'load-error', 'rate-limited', 'bad-address', 'not-allowed'];
     expect(codes.filter((c) => itemErrorFor(c).retryable)).toEqual(['timeout', 'load-error', 'rate-limited']);
@@ -302,7 +345,7 @@ describe('session state', () => {
     const kv = new MemKV();
     expect(await loadSession(kv)).toEqual(EMPTY_SESSION);
     expect(sessionLabel(EMPTY_SESSION)).toBe('Not signed in');
-    const s = { signedIn: true, since: Date.UTC(2026, 11, 3), last: { at: 5, code: 'done', route: 'page-data', items: 3, ms: 1800 } };
+    const s = { signedIn: true, since: Date.UTC(2026, 11, 3), last: { at: 5, code: 'done', step: 'signed-in', route: 'page-data', items: 3, ms: 1800 } };
     await saveSession(kv, { ...s, cookie: SESSION } as typeof s);
     expect([...kv.m.values()].join('')).not.toContain(SESSION);
     expect(await loadSession(kv)).toEqual(s);

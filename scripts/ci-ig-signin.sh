@@ -60,6 +60,11 @@ wait_group() { # name key count
 ig_num() { ig_stats | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s)[process.argv[1]]))" "$1"; }
 
 # the build must be the CI test build (the override is on): the Diagnostics line says so (checked in the flow screenshots too)
+# 0. COLD START, NOT signed in, a PUBLIC post that the public methods cannot read (cover only): the public page step gives the media
+share public-cold 20261203-140000-PUBV1AAA PUBV1 ig-public.yaml
+wait_group public-cold-3-items-on-server ig:PUBV1 3
+[ "$(ig_num publicPosts)" = "1" ] && [ "$(ig_num posts)" = "0" ] && pass public-step-no-sign-in-no-signed-load || fail "public loads $(ig_num publicPosts), signed loads $(ig_num posts) (wanted 1 and 0)"
+
 # 1. not signed in: offer, sign in on the mock page, the same share goes on, Save 3
 share offer 20261203-140001-GATED1AA GATED1 ig-offer.yaml
 wait_group offer-3-items-on-server ig:GATED1 3

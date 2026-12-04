@@ -80,7 +80,7 @@ export function useIgSession(): IgSessionState {
 interface Job {
   id: number;
   url: string;
-  mode: 'post' | 'probe';
+  mode: 'post' | 'probe' | 'public';
   done(r: RawLoad): void;
   fail(code: 'timeout' | 'load-error' | 'rate-limited'): void;
 }
@@ -151,7 +151,8 @@ export function IgReaderHost() {
         key={job.id}
         source={{ uri: job.url }}
         sharedCookiesEnabled={false}
-        incognito={false}
+        // the PUBLIC page step uses a web view that holds no sign-in session (a non-persistent data store)
+        incognito={job.mode === 'public'}
         javaScriptEnabled
         injectedJavaScript={pageScript(job.mode)}
         onMessage={(e: WebViewMessageEvent) => job.done({ message: e.nativeEvent.data })}
@@ -169,25 +170,38 @@ export function IgReaderHost() {
 
 const gate = new ReaderGate(() => Date.now());
 export const readerGate = gate;
-export const forgetShare = (key: string) => gate.forget(key);
+export const forgetShare = (key: string) => {
+  gate.forget(`${key}:public`);
+  gate.forget(`${key}:signed`);
+};
 
 const log = (line: string) => crumb(safeLine(line));
 
-/** Reads one post page with the sign-in. The caller has checked `readerDecision`. One page load for one share. */
-export async function readInstagramPost(pageUrl: string, shareKey: string): Promise<ReaderResult> {
+/**
+ * Reads ONE post page. step 'public': the public page step, no sign-in needed, in a web view without a session, no extra request.
+ * step 'signed': the signed-in step (only with his sign-in). The caller has checked `readerDecision`. One page load per step and share.
+ */
+export async function readInstagramPost(pageUrl: string, shareKey: string, step: 'public' | 'signed' = 'signed'): Promise<ReaderResult> {
   const s = await igSession.load();
-  if (!s.signedIn) return { code: 'not-signed-in', items: 0, ms: 0 };
-  const blocked = gate.tryStart(shareKey);
+  if (step === 'signed' && !s.signedIn) return { code: 'not-signed-in', items: 0, ms: 0 };
+  const key = `${shareKey}:${step}`;
+  let blocked = gate.tryStart(key);
+  if (blocked && blocked.why === 'wait') {
+    await new Promise<void>((r) => setTimeout(r, blocked && blocked.why === 'wait' ? blocked.waitMs : 0));
+    blocked = gate.tryStart(key);
+  }
   if (blocked) {
     const code: ReaderCode = blocked.why === 'halted' ? (gate.halted as ReaderCode) : 'not-allowed';
     return { code, items: 0, ms: 0 };
   }
-  const r = await readSignedInPost(pageUrl, { host: nativePageHost, origin: currentOrigin(), now: () => Date.now(), log });
-  gate.end(r.code);
-  // Only words and numbers are kept. The session ends: Settings then shows "Not signed in".
+  const r = await readSignedInPost(pageUrl, { host: nativePageHost, origin: currentOrigin(), now: () => Date.now(), log }, step === 'public' ? 'public-page' : 'signed-in');
+  // the public step never halts the gate (a wall there is the normal case without a sign-in)
+  if (step === 'signed') gate.end(r.code);
+  else gate.end('done');
+  // Only words and numbers are kept. A signed-in step that meets a login page means the session ended.
   const cur = igSession.get();
-  const ended = r.code === 'session-ended';
-  await igSession.set({ signedIn: ended ? false : cur.signedIn, since: ended ? null : cur.since, last: { at: Date.now(), code: r.code, route: r.route ?? null, items: r.items, ms: r.ms } });
+  const ended = step === 'signed' && r.code === 'session-ended';
+  await igSession.set({ signedIn: ended ? false : cur.signedIn, since: ended ? null : cur.since, last: { at: Date.now(), code: r.code, step: r.step ?? null, route: r.route ?? null, items: r.items, ms: r.ms } });
   return r;
 }
 

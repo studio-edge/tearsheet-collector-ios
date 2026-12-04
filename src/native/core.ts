@@ -103,7 +103,7 @@ export class AppCore {
       downloadHeaders: { 'User-Agent': IPHONE_SAFARI_UA },
       onChange: () => this.emit(),
       appState: () => String(AppState.currentState),
-      igReader: { signedIn: async () => (await igSession.load()).signedIn, read: (u, k) => readInstagramPost(u, k), forget: (k) => forgetShare(k) },
+      igReader: { signedIn: async () => (await igSession.load()).signedIn, read: (u, k, st) => readInstagramPost(u, k, st), forget: (k) => forgetShare(k) },
     };
     this.queue = new Queue(env);
   }

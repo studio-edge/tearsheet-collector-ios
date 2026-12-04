@@ -8,7 +8,7 @@
 import { isInstagramHost, postRefFromUrl } from './igParse';
 import type { Resolved, ResolvedSlide } from './resolver';
 
-export type ReaderCode = 'done' | 'not-signed-in' | 'session-ended' | 'challenge' | 'unknown-shape' | 'no-video' | 'timeout' | 'load-error' | 'rate-limited' | 'bad-address' | 'not-allowed';
+export type ReaderCode = 'done' | 'public-no-media' | 'not-signed-in' | 'session-ended' | 'challenge' | 'unknown-shape' | 'no-video' | 'timeout' | 'load-error' | 'rate-limited' | 'bad-address' | 'not-allowed';
 
 export class ReaderLoadError extends Error {
   constructor(public code: 'timeout' | 'load-error' | 'rate-limited') {
@@ -24,7 +24,7 @@ export interface RawLoad {
 
 export interface PageHost {
   /** Loads the page, runs the page script and gives its ONE message. Rejects with ReaderLoadError. */
-  load(url: string, mode: 'post' | 'probe', timeoutMs: number): Promise<RawLoad>;
+  load(url: string, mode: 'post' | 'probe' | 'public', timeoutMs: number): Promise<RawLoad>;
 }
 
 export const IG_ORIGIN = 'https://www.instagram.com';
@@ -54,7 +54,7 @@ export interface ReaderDiag {
 }
 export interface ReaderMessage {
   state: 'done' | 'login' | 'challenge' | 'nodata' | 'novideo' | 'other';
-  route?: 'page-data' | 'media-info';
+  route?: 'page-data' | 'media-info' | 'page-meta' | 'video-element';
   code?: string;
   author?: string;
   caption?: string;
@@ -64,7 +64,7 @@ export interface ReaderMessage {
 }
 
 const STATES = new Set(['done', 'login', 'challenge', 'nodata', 'novideo', 'other']);
-const ROUTES = new Set(['page-data', 'media-info']);
+const ROUTES = new Set(['page-data', 'media-info', 'page-meta', 'video-element']);
 const piece = (...p: string[]) => p.join('');
 const CDN_SUFFIXES = [piece('cdn', 'instagram.com'), piece('fb', 'cdn.net'), '.cdn.example.com'];
 
@@ -138,6 +138,8 @@ export function validateMessage(raw: unknown, testOrigin: string | null = null):
 
 export interface ReaderResult {
   code: ReaderCode;
+  /** Which step answered: the public page (no sign-in) or the signed-in page. */
+  step?: 'public-page' | 'signed-in';
   resolved?: Resolved;
   route?: string;
   items: number;
@@ -148,7 +150,8 @@ export interface ReaderResult {
 
 const TEXTS: Record<ReaderCode, string> = {
   done: 'Read with your Instagram sign-in.',
-  'not-signed-in': 'Instagram gives this post only to a signed-in viewer. Open Settings, then Instagram, and sign in.',
+  'not-signed-in': 'The app found no video on the public page. Sign in to Instagram in Settings, or try again.',
+  'public-no-media': 'The app found no video on the public page. Sign in to Instagram in Settings, or try again.',
   'session-ended': 'Your Instagram sign-in ended. Open Settings, then Instagram, and sign in again.',
   challenge: 'Instagram asks for a security check. Open Settings, then Instagram, and finish the check.',
   'unknown-shape': 'The post page has a shape that this app does not know. Open the post in the browser.',
@@ -207,11 +210,11 @@ function slidesOf(m: ReaderMessage): ResolvedSlide[] {
 }
 
 /** Reads ONE post page with the sign-in. Never throws. */
-export async function readSignedInPost(pageUrl: string, deps: ReadDeps): Promise<ReaderResult> {
+export async function readSignedInPost(pageUrl: string, deps: ReadDeps, step: 'public-page' | 'signed-in' = 'signed-in'): Promise<ReaderResult> {
   const t0 = deps.now();
   const done = (r: Omit<ReaderResult, 'ms'>): ReaderResult => {
-    const res = { ...r, ms: deps.now() - t0 };
-    deps.log(safeLine(`reader: ${res.code} route=${res.route ?? 'none'} items=${res.items} ms=${res.ms}`));
+    const res = { ...r, step, ms: deps.now() - t0 };
+    deps.log(safeLine(`reader: ${res.code} step=${step} route=${res.route ?? 'none'} items=${res.items} ms=${res.ms}`));
     return res;
   };
   const target = readerUrl(pageUrl, deps.origin);
@@ -219,17 +222,18 @@ export async function readSignedInPost(pageUrl: string, deps: ReadDeps): Promise
   deps.log(safeLine(`reader: start kind=${target.ref.kind}`));
   let raw: RawLoad;
   try {
-    raw = await deps.host.load(target.url, 'post', deps.timeoutMs ?? READ_TIMEOUT_MS);
+    raw = await deps.host.load(target.url, step === 'public-page' ? 'public' : 'post', deps.timeoutMs ?? READ_TIMEOUT_MS);
   } catch (e) {
     return done({ code: e instanceof ReaderLoadError ? e.code : 'load-error', items: 0 });
   }
   const testOrigin = deps.origin === IG_ORIGIN ? null : deps.origin;
   const m = validateMessage(raw.message, testOrigin);
   if (!m) return done({ code: 'unknown-shape', items: 0 });
+  if (step === 'public-page' && m.state !== 'done') return done({ code: 'public-no-media', items: 0, diag: m.diag }); // a wall, a check or no media: the next step decides
   if (m.state === 'login') return done({ code: 'session-ended', items: 0 });
   if (m.state === 'challenge') return done({ code: 'challenge', items: 0 });
   if (m.state === 'novideo') return done({ code: 'no-video', route: m.route, items: 0 });
-  if (m.state !== 'done' || m.slides.length === 0) return done({ code: 'unknown-shape', items: 0, diag: m.diag });
+  if (m.state !== 'done' || m.slides.length === 0) return done({ code: step === 'public-page' ? 'public-no-media' : 'unknown-shape', items: 0, diag: m.diag });
   const route = m.route ?? 'page-data';
   const canonical = `${IG_ORIGIN}/${target.ref.kind}/${target.ref.code}/`;
   const resolved: Resolved = {
@@ -239,8 +243,8 @@ export async function readSignedInPost(pageUrl: string, deps: ReadDeps): Promise
     caption: m.caption,
     code: target.ref.code,
     slides: slidesOf(m),
-    methodId: `signed-in:${route}`,
-    tried: [{ methodId: `signed-in:${route}`, status: null, slides: m.slides.length }],
+    methodId: `${step}:${route}`,
+    tried: [{ methodId: `${step}:${route}`, status: null, slides: m.slides.length }],
   };
   return done({ code: 'done', resolved, route, items: m.slides.length });
 }
@@ -264,20 +268,18 @@ export interface UseInput {
   isInstagram: boolean;
   /** The result of the public route. */
   resolved: Pick<Resolved, 'ok' | 'videoWithheld' | 'note' | 'slides'>;
-  signedIn: boolean;
   appState: string;
   /** Has the reader already read for this share? */
   alreadyRead: boolean;
 }
-export type UseDecision = { use: true } | { use: false; why: 'not-instagram' | 'public-ok' | 'not-gated' | 'not-signed-in' | 'background' | 'already-read' };
+export type UseDecision = { use: true } | { use: false; why: 'not-instagram' | 'public-ok' | 'not-gated' | 'background' | 'already-read' };
 
-/** Only for a post that he shares, only when the public route gave no media, only when he is signed in, only with the app in front, once. */
+/** Only for a post that he shares, only when the public methods gave no media, only with the app in front, once per step. The sign-in is not needed for the public page step. */
 export function readerDecision(i: UseInput): UseDecision {
   if (!i.isInstagram) return { use: false, why: 'not-instagram' };
   if (i.resolved.ok && i.resolved.slides.length > 0 && !i.resolved.videoWithheld) return { use: false, why: 'public-ok' };
   const gated = i.resolved.videoWithheld === true || /login page/.test(i.resolved.note ?? '') || (!i.resolved.ok && i.resolved.slides.length === 0 && !/rate limited/.test(i.resolved.note ?? ''));
   if (!gated) return { use: false, why: 'not-gated' };
-  if (!i.signedIn) return { use: false, why: 'not-signed-in' };
   if (i.appState !== 'active') return { use: false, why: 'background' };
   if (i.alreadyRead) return { use: false, why: 'already-read' };
   return { use: true };
@@ -316,7 +318,7 @@ export class ReaderGate {
 }
 
 /** The outcomes after which the page offers "Sign in to Instagram". */
-export const SIGN_IN_CODES: ReaderCode[] = ['not-signed-in', 'session-ended', 'challenge'];
+export const SIGN_IN_CODES: ReaderCode[] = ['not-signed-in', 'public-no-media', 'session-ended', 'challenge'];
 
 /** The sign-in outcome that an item reason text stands for (the texts are fixed), or null. */
 export function signInCodeOf(reason: string | undefined): ReaderCode | null {

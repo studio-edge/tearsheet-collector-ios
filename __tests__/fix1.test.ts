@@ -363,7 +363,7 @@ describe('fix round 1', () => {
     await w.q.run();
     const it = w.q.items[0];
     expect(it.status).toBe('attention');
-    expect(it.reason).toMatch(/does not give this video/);
+    expect(it.reason).toMatch(/no video on the public page/);
     expect(puts(w)).toBe(0);
     expect(w.server.calls.filter((c) => c === 'POST /v1/phone/items').length).toBe(0);
   });

@@ -10,6 +10,7 @@ export interface SessionKV {
 export interface LastRead {
   at: number;
   code: string;
+  step?: string | null;
   route: string | null;
   items: number;
   ms: number;
@@ -32,7 +33,7 @@ export async function loadSession(kv: SessionKV): Promise<IgSessionState> {
     if (!t) return EMPTY_SESSION;
     const j = JSON.parse(t) as Partial<IgSessionState>;
     const last = j.last && typeof j.last === 'object' ? (j.last as LastRead) : null;
-    return { signedIn: j.signedIn === true, since: typeof j.since === 'number' ? j.since : null, last: last && typeof last.code === 'string' ? { at: Number(last.at) || 0, code: String(last.code).slice(0, 24), route: last.route ? String(last.route).slice(0, 24) : null, items: Number(last.items) || 0, ms: Number(last.ms) || 0 } : null };
+    return { signedIn: j.signedIn === true, since: typeof j.since === 'number' ? j.since : null, last: last && typeof last.code === 'string' ? { at: Number(last.at) || 0, code: String(last.code).slice(0, 24), step: last.step ? String(last.step).slice(0, 16) : null, route: last.route ? String(last.route).slice(0, 24) : null, items: Number(last.items) || 0, ms: Number(last.ms) || 0 } : null };
   } catch {
     return EMPTY_SESSION;
   }
@@ -86,7 +87,7 @@ export function nextPhase(phase: SignInPhase, url: string, originHost: string): 
 
 export function diagLines(s: IgSessionState, cookieCount: number | null, testBuild = ''): string[] {
   const lines = [`igSignedIn: ${s.signedIn ? 'yes' : 'no'}`, `igSignedInSince: ${s.since !== null ? new Date(s.since).toISOString().slice(0, 10) : 'n/a'}`];
-  lines.push(s.last ? `igLastRead: code=${s.last.code} route=${s.last.route ?? 'none'} items=${s.last.items} ms=${s.last.ms} at=${new Date(s.last.at).toISOString().slice(0, 19)}Z` : 'igLastRead: none');
+  lines.push(s.last ? `igLastRead: code=${s.last.code} step=${s.last.step ?? 'none'} route=${s.last.route ?? 'none'} items=${s.last.items} ms=${s.last.ms} at=${new Date(s.last.at).toISOString().slice(0, 19)}Z` : 'igLastRead: none');
   lines.push(`igTestBuild: ${testBuild ? 'yes' : 'no'}`);
   lines.push(`igWebviewCookieCount: ${cookieCount === null ? 'n/a' : cookieCount}`);
   return lines;

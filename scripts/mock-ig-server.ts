@@ -11,7 +11,8 @@
 //   APIONLY1 no data in the page, the info route answers  SHAPE001  no data anywhere (page shape not known)
 //   NOVID001 a video without a file address               CHALL001  redirect to /challenge/ (a security check)
 //   RATE0001 HTTP 429                                     PICONE01  one picture
-//   GATED1 to GATED5  carousel of 3 (picture, video, picture); the public route (/<kind>/<code>/embed/captioned/) gives no video file
+//   PUBV1  a public post: the page holds the data without a sign-in    PUBM1  a public post: only meta tags (og:video)
+//   GATED1 to GATED6  carousel of 3 (picture, video, picture); the public route (/<kind>/<code>/embed/captioned/) gives no video file
 //   POST /__end-session  the session of the phone no longer matches (session ended case)
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 
@@ -29,7 +30,7 @@ export interface MockIgOptions {
 export interface MockIg {
   origin: string;
   port: number;
-  stats: { loads: Record<string, number>; infoRequests: { id: string; hadAppId: boolean; csrfMatched: boolean }[]; posts: number; embedRequests: number; embedWithSession: number };
+  stats: { loads: Record<string, number>; infoRequests: { id: string; hadAppId: boolean; csrfMatched: boolean }[]; posts: number; publicPosts: number; embedRequests: number; embedWithSession: number };
   close(): Promise<void>;
 }
 
@@ -40,7 +41,7 @@ export async function startMockIg(opts: MockIgOptions = {}): Promise<MockIg> {
   let session = opts.sessionMarker ?? 'mock-session-value';
   const csrf = opts.csrfMarker ?? 'mock-csrf-value';
   const caption = opts.captionMarker ?? 'A made-up caption for the mock post';
-  const stats: MockIg['stats'] = { loads: {}, infoRequests: [], posts: 0, embedRequests: 0, embedWithSession: 0 };
+  const stats: MockIg['stats'] = { loads: {}, infoRequests: [], posts: 0, publicPosts: 0, embedRequests: 0, embedWithSession: 0 };
   let origin = '';
   const media = (n: string) => `${origin}/media/${n}.jpg`;
   const clip = (n: string) => `${origin}/media/${n}.mp4`;
@@ -68,6 +69,8 @@ export async function startMockIg(opts: MockIgOptions = {}): Promise<MockIg> {
       case 'GATED5':
       case 'GATED6':
         return { ...base, media_type: 8, carousel_media: [picItem(code.toLowerCase() + 'a'), vidItem(code.toLowerCase() + 'b'), picItem(code.toLowerCase() + 'c')] };
+      case 'PUBV1':
+        return { ...base, media_type: 8, carousel_media: [picItem('pv1a'), vidItem('pv1b'), picItem('pv1c')] };
       case 'NOVID001':
         return { ...base, ...vidItem('nv1', false) };
       case 'PICONE01':
@@ -132,11 +135,14 @@ export async function startMockIg(opts: MockIgOptions = {}): Promise<MockIg> {
     }
     const m = /^\/(p|reel|tv)\/([A-Za-z0-9_-]+)\/$/.exec(path);
     if (m) {
-      if (!signedIn(req)) return redirect('/accounts/login/?next=' + encodeURIComponent(path));
-      stats.posts++;
+      const isPublic = /^PUB/.test(m[2]); // public posts: the page answers without a sign-in
+      if (!isPublic && !signedIn(req)) return redirect('/accounts/login/?next=' + encodeURIComponent(path));
+      if (isPublic) stats.publicPosts++;
+      else stats.posts++;
       const code = m[2];
       if (code === 'CHALL001') return redirect('/challenge/');
       if (code === 'RATE0001') return html('<h1>wait</h1>', 429);
+      if (code === 'PUBM1') return html(`<h1>Mock public post</h1><meta property="og:video" content="${clip('pm1')}"><meta property="og:image" content="${media('pm1cover')}"><script type="application/json">{"other":{"keys":[1]}}</script>`);
       const p = post(code);
       // APIONLY1 and SHAPE001: a page without the data block.
       const block = p && code !== 'APIONLY1' ? `<script type="application/json">${JSON.stringify({ require: [['x', { __bbox: { result: { data: { xdt_api__v1__media__shortcode__web_info: { items: [p] } } } } }]] })}</script>` : '<script type="application/json">{"other":{"keys":[1,2,3]}}</script>';
