@@ -151,8 +151,8 @@ export function IgReaderHost() {
   // WebKit processes already run when the first real page is needed (the first page load of a process took 2 to 8 s).
   const warm = (
     <View pointerEvents="none" style={{ position: 'absolute', left: 0, bottom: 0, width: 1, height: 1, opacity: 0.02 }}>
-      <WebView key="warm-persistent" source={{ uri: 'about:blank' }} sharedCookiesEnabled={false} incognito={false} onShouldStartLoadWithRequest={(r) => allowedTarget(r.url)} />
-      <WebView key="warm-public" source={{ uri: 'about:blank' }} sharedCookiesEnabled={false} incognito onShouldStartLoadWithRequest={(r) => allowedTarget(r.url)} />
+      <WebView key="warm-persistent" source={{ html: '<html><body></body></html>' }} sharedCookiesEnabled={false} incognito={false} onShouldStartLoadWithRequest={(r) => allowedTarget(r.url)} />
+      <WebView key="warm-public" source={{ html: '<html><body></body></html>' }} sharedCookiesEnabled={false} incognito onShouldStartLoadWithRequest={(r) => allowedTarget(r.url)} />
     </View>
   );
   if (!job) return warm;

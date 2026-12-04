@@ -462,6 +462,9 @@ describe('code rules (source scan)', () => {
     expect(text(join(root, 'src/native/core.ts'))).toContain('testHostAllowed() ? this.settings.testHost');
     expect(text(join(root, 'src/native/igWeb.tsx'))).toContain('igOrigin(core.settings.testHost, testHostAllowed())');
   });
+  it('no web view loads an about:blank address (react-native-webview treats it as a file and the app crashes: run 47278419001)', () => {
+    for (const f of files) expect(text(f)).not.toMatch(/uri:\s*['"]about:blank['"]/);
+  });
   it('the native module returns numbers only', () => {
     const t = text(join(root, 'modules/tearsheet-websession/ios/TearsheetWebSessionModule.swift'));
     expect(t).not.toMatch(/\.name|\.value|\.domain/);

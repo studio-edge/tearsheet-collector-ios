@@ -24,7 +24,7 @@ run_limited() { # log file, then the command
   local log="$1"; shift
   "$@" > "$log" 2>&1 &
   local pid=$!
-  ( sleep "${FLOW_LIMIT:-300}"; kill "$pid" 2>/dev/null && echo "WATCHDOG: flow stopped after ${FLOW_LIMIT:-300} s" >> "$log" ) > /dev/null 2>&1 &
+  ( sleep "${FLOW_LIMIT:-240}"; kill "$pid" 2>/dev/null && echo "WATCHDOG: flow stopped after ${FLOW_LIMIT:-240} s" >> "$log" ) > /dev/null 2>&1 &
   local wd=$!
   wait "$pid"; local rc=$?
   kill "$wd" 2>/dev/null || true
