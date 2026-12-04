@@ -11,13 +11,10 @@ appId: net.studioedge.tearsheet.collector
     timeout: 90000
 - takeScreenshot: ig-offer
 - assertVisible: "Sign in to Instagram"
-- retry:
-    maxRetries: 4
-    commands:
-      - tapOn: "Sign in to Instagram"
-      - extendedWaitUntil:
-          visible: "Mock sign-in"
-          timeout: 20000
+- tapOn: "Sign in to Instagram"
+- extendedWaitUntil:
+    visible: "Mock sign-in"
+    timeout: 30000
 - takeScreenshot: ig-mock-signin
 - tapOn: "Log in"
 - extendedWaitUntil:

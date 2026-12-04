@@ -219,10 +219,10 @@ export default function SharePage({ link, state, onClose }: Props) {
         <Text style={styles.detail}>{outcomeText(signCode)}</Text>
         {signNote ? <Text style={styles.detail}>{signNote}</Text> : null}
         <View style={styles.buttons}>
-          <Button title="Sign in to Instagram" onPress={() => setSignOpen(true)} />
+          <Button title="Sign in to Instagram" onPress={() => { crumb('share page: sign-in tapped'); setSignOpen(true); }} />
           <Button title="Cancel" onPress={() => void (async () => { savedOnce.current = true; await core.cancelShare(link.id); await goBack(); })()} />
         </View>
-        <IgSignInModal visible={signOpen} startPath={signCode === 'challenge' ? (postPath(sourceLink) ?? '/') : undefined} onClose={signInClosed} />
+        <IgSignInModal inline visible={signOpen} startPath={signCode === 'challenge' ? (postPath(sourceLink) ?? '/') : undefined} onClose={signInClosed} />
       </View>
     );
   }
