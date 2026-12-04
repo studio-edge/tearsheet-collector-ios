@@ -12,12 +12,25 @@ INBOX=http://127.0.0.1:47999
 FAILS=0
 mkdir -p out/ig out/screens
 : > out/ig/status.txt
+: > out/ig/flow-times.txt
 export PATH="$PATH:$HOME/.maestro/bin"
 DATA="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data 2>/dev/null)"
 
 nohup node --import tsx scripts/mock-ig-server.ts $IGPORT > out/ig/mock-ig.log 2>&1 &
 sleep 4; cat out/ig/mock-ig.log
 
+# one hang of Maestro must not cost the run: every flow gets a time limit (seconds in FLOW_LIMIT, default 300)
+run_limited() { # log file, then the command
+  local log="$1"; shift
+  "$@" > "$log" 2>&1 &
+  local pid=$!
+  ( sleep "${FLOW_LIMIT:-300}"; kill "$pid" 2>/dev/null && echo "WATCHDOG: flow stopped after ${FLOW_LIMIT:-300} s" >> "$log" ) > /dev/null 2>&1 &
+  local wd=$!
+  wait "$pid"; local rc=$?
+  kill "$wd" 2>/dev/null || true
+  return $rc
+}
+flow_secs() { echo "$1 $2 s" >> out/ig/flow-times.txt; }
 stop_app() { xcrun simctl terminate "$UDID" "$BUNDLE" > /dev/null 2>&1 || true; }
 inbox_stats() { curl -s "$INBOX/__stats"; }
 ig_stats() { curl -s "$IG/__stats"; }
@@ -34,7 +47,9 @@ share() { # case-name id code flow [path-kind p|reel]
   echo "$name open $t0 $id" >> out/ig/times.txt
   xcrun simctl openurl "$UDID" "tearsheetcollector://share?id=$id&src=photos&host=com.apple.mobileslideshow" > "out/ig/$name-openurl.txt" 2>&1 || true
   local rc=0
-  maestro --device "$UDID" test --format junit --output "out/ig/maestro-$name.xml" --test-output-dir "out/screens/maestro-$name" ".maestro/$flow" > "out/ig/maestro-$name.log" 2>&1 || rc=$?
+  local f0; f0=$(date +%s)
+  run_limited "out/ig/maestro-$name.log" maestro --device "$UDID" test --format junit --output "out/ig/maestro-$name.xml" --test-output-dir "out/screens/maestro-$name" ".maestro/$flow" || rc=$?
+  flow_secs "$name" $(( $(date +%s) - f0 ))
   tail -12 "out/ig/maestro-$name.log"
   [ "$rc" = "0" ] && pass "flow-$name" || fail "flow-$name"
   cp "$DATA/Documents/crumbs.log" "out/ig/crumbs-$name.log" 2>/dev/null || true
@@ -45,7 +60,9 @@ share_warm() { # like share, but the app is not ended first
   echo "$name open $(now) $id" >> out/ig/times.txt
   xcrun simctl openurl "$UDID" "tearsheetcollector://share?id=$id&src=photos&host=com.apple.mobileslideshow" > "out/ig/$name-openurl.txt" 2>&1 || true
   local rc=0
-  maestro --device "$UDID" test --format junit --output "out/ig/maestro-$name.xml" --test-output-dir "out/screens/maestro-$name" ".maestro/$flow" > "out/ig/maestro-$name.log" 2>&1 || rc=$?
+  local f0; f0=$(date +%s)
+  run_limited "out/ig/maestro-$name.log" maestro --device "$UDID" test --format junit --output "out/ig/maestro-$name.xml" --test-output-dir "out/screens/maestro-$name" ".maestro/$flow" || rc=$?
+  flow_secs "$name" $(( $(date +%s) - f0 ))
   tail -8 "out/ig/maestro-$name.log"
   [ "$rc" = "0" ] && pass "flow-$name" || fail "flow-$name"
   cp "$DATA/Documents/crumbs.log" "out/ig/crumbs-$name.log" 2>/dev/null || true
@@ -101,7 +118,7 @@ wait_group warm-signed-3-items-on-server ig:GATED6 3
 
 # 3. sign out (native removal + one proof load), the next gated share offers the sign-in
 stop_app; xcrun simctl launch "$UDID" "$BUNDLE" > /dev/null 2>&1; sleep 6
-rc=0; maestro --device "$UDID" test --test-output-dir out/screens/maestro-signout .maestro/ig-signout.yaml > out/ig/maestro-signout.log 2>&1 || rc=$?
+rc=0; f0=$(date +%s); run_limited out/ig/maestro-signout.log maestro --device "$UDID" test --test-output-dir out/screens/maestro-signout .maestro/ig-signout.yaml || rc=$?; flow_secs signout $(( $(date +%s) - f0 ))
 tail -8 out/ig/maestro-signout.log
 [ "$rc" = "0" ] && pass flow-signout || fail flow-signout
 share offer-after-signout 20261203-140003-GATED3AA GATED3 ig-offer-cancel.yaml

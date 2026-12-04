@@ -128,6 +128,7 @@ jobs:
           sleep 4
           cat out/mock-server.log
       - name: Simulator screen test
+        timeout-minutes: 105
         env:
           IG_URLS: ${{ github.event.inputs.ig_urls }}
           QUICK: ${{ github.event.inputs.quick }}
