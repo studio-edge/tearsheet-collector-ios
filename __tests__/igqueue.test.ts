@@ -116,3 +116,23 @@ describe('queue hook of the signed-in reader', () => {
     expect(calls).toHaveLength(0);
   });
 });
+
+describe('Try again of an OLD attention item', () => {
+  it('goes through the signed-in reader when he is signed in and the app is in front (and forgets the share key)', async () => {
+    const { w, calls } = gatedWorld({ signedIn: false });
+    await add(w);
+    await w.q.resolveRecord(ofRec);
+    // the old text of build-12 on a stuck item (kept from before the reader existed)
+    const it = w.q.items[0];
+    it.reason = 'Instagram does not give this video without a sign-in. Open the post in the browser, or try again later.';
+    expect(it.status).toBe('attention');
+    const forgotten: string[] = [];
+    w.env.igReader = { signedIn: async () => true, read: async (url, key) => (calls.push({ url, key }), doneResult), forget: (k) => void forgotten.push(k) };
+    it.hold = false; // an old item: its selection page is long gone
+    await w.q.retry(it.id);
+    expect(forgotten).toEqual([REC]);
+    await w.q.run();
+    expect(calls).toHaveLength(1);
+    expect(w.q.items.length).toBe(2);
+  });
+});

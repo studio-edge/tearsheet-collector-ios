@@ -137,6 +137,8 @@ export function IgReaderHost() {
   useEffect(() => {
     const l = () => setTick((t) => t + 1);
     hostListeners.add(l);
+    // cold start: the reader may have asked for a page before this host was mounted; draw it now
+    if (current) l();
     return () => {
       hostListeners.delete(l);
     };
@@ -167,6 +169,7 @@ export function IgReaderHost() {
 
 const gate = new ReaderGate(() => Date.now());
 export const readerGate = gate;
+export const forgetShare = (key: string) => gate.forget(key);
 
 const log = (line: string) => crumb(safeLine(line));
 

@@ -39,6 +39,17 @@ share() { # case-name id code flow [path-kind p|reel]
   [ "$rc" = "0" ] && pass "flow-$name" || fail "flow-$name"
   cp "$DATA/Documents/crumbs.log" "out/ig/crumbs-$name.log" 2>/dev/null || true
 }
+share_warm() { # like share, but the app is not ended first
+  local name="$1" id="$2" code="$3" flow="$4"
+  SEED_SETTINGS='{"forceBackgroundDownload":false}' SEED_TESTHOST="$IG" SEED_INTERACTIVE=1 SEED_LINK="https://www.instagram.com/p/$code/" node scripts/seed-sim-record.mjs "$GROUP_DIR" "$id" >> out/seed.log 2>&1
+  echo "$name open $(now)" >> out/ig/times.txt
+  xcrun simctl openurl "$UDID" "tearsheetcollector://share?id=$id&src=photos&host=com.apple.mobileslideshow" > "out/ig/$name-openurl.txt" 2>&1 || true
+  local rc=0
+  maestro --device "$UDID" test --format junit --output "out/ig/maestro-$name.xml" --test-output-dir "out/screens/maestro-$name" ".maestro/$flow" > "out/ig/maestro-$name.log" 2>&1 || rc=$?
+  tail -8 "out/ig/maestro-$name.log"
+  [ "$rc" = "0" ] && pass "flow-$name" || fail "flow-$name"
+  cp "$DATA/Documents/crumbs.log" "out/ig/crumbs-$name.log" 2>/dev/null || true
+}
 group_count() { # key -> number of items of the group on the mock inbox
   inbox_stats | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).items.filter(i=>i.group===process.argv[1]).length))" "$1"
 }
@@ -55,9 +66,13 @@ wait_group offer-3-items-on-server ig:GATED1 3
 [ "$(ig_num embedWithSession)" = "0" ] && pass public-route-never-sends-the-session || fail "public route sent the session ($(ig_num embedWithSession))"
 [ "$(ig_num posts)" = "1" ] && pass one-signed-in-page-load-for-the-share || fail "signed-in page loads: $(ig_num posts) (wanted 1)"
 
-# 2. signed in: straight to the selection page (the time from the link to the page is in crumbs and times.txt)
-share signed 20261203-140002-GATED2AA GATED2 ig-signed.yaml
-wait_group signed-3-items-on-server ig:GATED2 3
+# 2. COLD START, signed in (the app was ended before the link): the hidden web view must be mounted before the reader starts
+share cold-signed 20261203-140002-GATED2AA GATED2 ig-signed.yaml
+wait_group cold-signed-3-items-on-server ig:GATED2 3
+# 2b. WARM START, signed in (the app is open when the link comes)
+xcrun simctl launch "$UDID" "$BUNDLE" > /dev/null 2>&1; sleep 8
+share_warm warm-signed 20261203-140007-GATED6AA GATED6 ig-signed.yaml
+wait_group warm-signed-3-items-on-server ig:GATED6 3
 
 # 3. sign out (native removal + one proof load), the next gated share offers the sign-in
 stop_app; xcrun simctl launch "$UDID" "$BUNDLE" > /dev/null 2>&1; sleep 6
@@ -96,7 +111,6 @@ for n, t0 in opens.items():
             h, mi, s, ms = map(int, m.groups()[:4])
             t = datetime.datetime(day.year, day.month, day.day, h, mi, s, ms * 1000, tzinfo=datetime.timezone.utc).timestamp()
             print(f'{n}: link to "{m.group(5)[:60]}" = {t - t0:.2f} s')
-            break
 PY
 cat out/ig/times-summary.txt | tail -20
 cp "$GROUP_DIR/state/queue.v1.json" out/ig/queue-after.json 2>/dev/null || true

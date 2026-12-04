@@ -66,6 +66,7 @@ export async function startMockIg(opts: MockIgOptions = {}): Promise<MockIg> {
       case 'GATED3':
       case 'GATED4':
       case 'GATED5':
+      case 'GATED6':
         return { ...base, media_type: 8, carousel_media: [picItem(code.toLowerCase() + 'a'), vidItem(code.toLowerCase() + 'b'), picItem(code.toLowerCase() + 'c')] };
       case 'NOVID001':
         return { ...base, ...vidItem('nv1', false) };
@@ -76,7 +77,7 @@ export async function startMockIg(opts: MockIgOptions = {}): Promise<MockIg> {
     }
   };
   const info: Record<string, string> = {};
-  for (const c of ['GATED1', 'GATED2', 'GATED3', 'GATED4', 'GATED5', 'GATEDV1', 'CARGATE1', 'APIONLY1', 'NOVID001', 'PICONE01', 'SHAPE001']) {
+  for (const c of ['GATED1', 'GATED2', 'GATED3', 'GATED4', 'GATED5', 'GATED6', 'GATEDV1', 'CARGATE1', 'APIONLY1', 'NOVID001', 'PICONE01', 'SHAPE001']) {
     const id = shortcodeToMediaId(c);
     if (id) info[id] = c;
   }
@@ -103,7 +104,7 @@ export async function startMockIg(opts: MockIgOptions = {}): Promise<MockIg> {
     if (path === '/accounts/login/') {
       if (req.method === 'POST') {
         req.resume();
-        res.writeHead(302, { Location: '/', 'Set-Cookie': [`mocksession=${session}; HttpOnly; Path=/`, `csrftoken=${csrf}; Path=/`] });
+        res.writeHead(302, { Location: '/', 'Set-Cookie': [`mocksession=${session}; HttpOnly; Path=/; Max-Age=86400`, `csrftoken=${csrf}; Path=/; Max-Age=86400`] });
         return res.end();
       }
       if (signedIn(req)) return redirect('/');

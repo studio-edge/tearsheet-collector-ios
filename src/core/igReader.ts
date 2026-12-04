@@ -303,6 +303,10 @@ export class ReaderGate {
     this.lastEnd = this.now();
     if (code === 'challenge' || code === 'session-ended' || code === 'rate-limited') this.halted = code;
   }
+  /** "Try again" of his: this share may be read once more (a halt after a check or an ended session stays). */
+  forget(shareKey: string): void {
+    this.shares.delete(shareKey);
+  }
   /** Called when he signs in again. */
   resume(): void {
     this.halted = null;

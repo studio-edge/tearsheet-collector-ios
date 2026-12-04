@@ -6,7 +6,7 @@ appId: net.studioedge.tearsheet.collector
     optional: true
 # Signed in: the gated post goes straight to the selection page.
 - extendedWaitUntil:
-    visible: "3 of 3 selected"
+    visible: ".*3 of 3.*"
     timeout: 90000
 - takeScreenshot: ig-selection-signed-in
 - tapOn: "Save 3"

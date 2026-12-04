@@ -19,7 +19,7 @@ import { groupDirectory } from './group';
 import { resolveStoredPath, storePath } from './paths';
 import { makeThumb } from './thumbs';
 import { setForceBackgroundDownload, setLegacyMove, FileKV, nativeFiles, nativeUploader } from './adapters';
-import { igSession, readInstagramPost, testHostAllowed } from './igWeb';
+import { forgetShare, igSession, readInstagramPost, testHostAllowed } from './igWeb';
 
 const TOKEN_KEY = 'tearsheet.phoneToken';
 
@@ -103,7 +103,7 @@ export class AppCore {
       downloadHeaders: { 'User-Agent': IPHONE_SAFARI_UA },
       onChange: () => this.emit(),
       appState: () => String(AppState.currentState),
-      igReader: { signedIn: async () => (await igSession.load()).signedIn, read: (u, k) => readInstagramPost(u, k) },
+      igReader: { signedIn: async () => (await igSession.load()).signedIn, read: (u, k) => readInstagramPost(u, k), forget: (k) => forgetShare(k) },
     };
     this.queue = new Queue(env);
   }

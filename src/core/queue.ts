@@ -66,7 +66,7 @@ export interface QueueEnv {
    * Round 10 (B82): the signed-in page reader. Used only for an Instagram post that the public route did not give, while the
    * app is in front (a page load needs a web view), once for one share. Not given = never used.
    */
-  igReader?: { signedIn(): Promise<boolean>; read(pageUrl: string, shareKey: string): Promise<ReaderResult> };
+  igReader?: { signedIn(): Promise<boolean>; read(pageUrl: string, shareKey: string): Promise<ReaderResult>; /** "Try again" is a new act of his: the share may be read once more. */ forget?(shareKey: string): void };
 }
 
 const HOLD_MS = 120_000;
@@ -254,6 +254,7 @@ export class Queue {
       await this.save();
       return;
     }
+    this.env.igReader?.forget?.(it.recordDir ?? it.id);
     // Fix round 2: Try again starts the whole chain again from the link (resolve, download, upload), not only the failed step.
     if (it.linkUrl && !it.pending?.group) {
       it.source = { type: 'link', url: it.linkUrl };

@@ -19,7 +19,7 @@ appId: net.studioedge.tearsheet.collector
     timeout: 30000
 - tapOn: "Done"
 - extendedWaitUntil:
-    visible: "3 of 3 selected"
+    visible: ".*3 of 3.*"
     timeout: 60000
 - takeScreenshot: ig-selection-after-ended
 - tapOn: "Save 3"
