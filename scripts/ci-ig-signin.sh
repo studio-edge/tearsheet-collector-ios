@@ -80,6 +80,9 @@ ig_num() { ig_stats | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end
 # 0. COLD START, NOT signed in, a PUBLIC post that the public methods cannot read (cover only): the public page step gives the media
 share public-cold 20261203-140000-PUBV1AAA PUBV1 ig-public.yaml
 wait_group public-cold-3-items-on-server ig:PUBV1 3
+ig_stats > out/ig/stats-after-public.json
+# round 11: requests for the public video post (cover only from method 1): the mock counts the requests of our code (embed, post page by the app) and the page loads by the web view
+node -e "const s=require('./out/ig/stats-after-public.json').loads;console.log('PUBV1 requests:',JSON.stringify(Object.fromEntries(Object.entries(s).filter(([k])=>k.includes('PUBV1')))))" | tee -a out/ig/status.txt
 # publicPosts counts the page loads of the app fetch (one public method) AND of the web view (the public page step): 2 expected
 [ "$(ig_num publicPosts)" -ge "1" ] && [ "$(ig_num posts)" = "0" ] && pass public-step-no-sign-in-no-signed-load || fail "public loads $(ig_num publicPosts), signed loads $(ig_num posts) (wanted at least 1 and 0)"
 

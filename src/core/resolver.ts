@@ -27,6 +27,8 @@ export interface Resolved {
   videoWithheld?: boolean;
   /** Round 9: the post cannot be read (deleted, needs a sign-in): the item needs attention with this text. */
   blocked?: string;
+  /** Round 11: the public page step already ran for this post (it found no media): the caller must not run it again. */
+  pageStepTried?: boolean;
   /** Round 9: the key of the group of its slides (default: `ig:<code>`). */
   groupKey?: string;
   /** Requests made, for the report. */
@@ -34,6 +36,13 @@ export interface Resolved {
 }
 
 export type Pause = () => Promise<void>;
+
+/**
+ * Round 11 (speed): called once when a public method shows a VIDEO post with the cover only. It may run the public page step
+ * (one page load, no pause before it, it replaces the next method). It gives the media (`ok`) or null; null = go on with the
+ * remaining methods as before.
+ */
+export type CoverOnlyHook = (pageUrl: string) => Promise<Resolved | null>;
 
 function toSlides(list: Slide[] | undefined, pictures: string[], videos: string[], kind?: string): ResolvedSlide[] {
   const slides: ResolvedSlide[] = [];
@@ -48,7 +57,8 @@ function toSlides(list: Slide[] | undefined, pictures: string[], videos: string[
 }
 
 /** Instagram: the 3 methods of the study, in order, until one gives media. */
-export async function resolveInstagram(sharedUrlIn: string, fetchFn: FetchFn, pause: Pause): Promise<Resolved> {
+export async function resolveInstagram(sharedUrlIn: string, fetchFn: FetchFn, pause: Pause, onCoverOnly?: CoverOnlyHook): Promise<Resolved> {
+  let hookDone = false;
   let sharedUrl = sharedUrlIn;
   // Round 6: the iPhone app gives /share/reel/<id> or /share/p/<id>. The id is not the short code.
   // One request follows the redirect to the real /reel/<code>/ address.
@@ -116,6 +126,12 @@ export async function resolveInstagram(sharedUrlIn: string, fetchFn: FetchFn, pa
         coverFallback = true;
         result.author = author ?? result.author;
         result.caption = caption ?? result.caption;
+        if (onCoverOnly && !hookDone) {
+          hookDone = true;
+          const page = await onCoverOnly(result.pageUrl).catch(() => null);
+          result.pageStepTried = true;
+          if (page && page.ok && page.slides.length > 0 && !page.slides.every((x) => x.coverOnly)) return { ...page, tried: [...result.tried, ...page.tried] };
+        }
         continue;
       }
       if (slides.length > 0) {
@@ -187,8 +203,8 @@ export async function resolveGenericLink(url: string, fetchFn: FetchFn): Promise
   }
 }
 
-export async function resolveLink(url: string, fetchFn: FetchFn, pause: Pause): Promise<Resolved> {
-  if (isInstagramUrl(url)) return resolveInstagram(url, fetchFn, pause);
+export async function resolveLink(url: string, fetchFn: FetchFn, pause: Pause, onCoverOnly?: CoverOnlyHook): Promise<Resolved> {
+  if (isInstagramUrl(url)) return resolveInstagram(url, fetchFn, pause, onCoverOnly);
   if (parseXPostUrl(url) || isShortXLink(url)) return resolveX(url, fetchFn);
   return resolveGenericLink(url, fetchFn);
 }

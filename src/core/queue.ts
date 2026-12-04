@@ -5,7 +5,7 @@ import { ApiError, InboxClient } from './client';
 import { pathVariants } from './paths';
 import { cleanMime, extFromContentType, isHeic, stripExtension, typeFromName } from './mime';
 import { itemErrorFor, outcomeText, readerDecision, type ReaderResult } from './igReader';
-import { resolveLink, type Pause } from './resolver';
+import { resolveLink, type CoverOnlyHook, type Pause } from './resolver';
 import { sharedSlideOfX } from './xresolver';
 import {
   RETRY_WAITS_MS,
@@ -810,7 +810,7 @@ export class Queue {
    * of the signed-in reader gives the slides (same `Resolved` shape). Never runs in the background. An outcome that is not
    * "done" ends the item with a fixed text (no error text of the page).
    */
-  private async signedInRead(it: QueueItem, url: string, r: Awaited<ReturnType<typeof resolveLink>>): Promise<Awaited<ReturnType<typeof resolveLink>>> {
+  private async signedInRead(it: QueueItem, url: string, r: Awaited<ReturnType<typeof resolveLink>>, pageStep: ReaderResult | null = null): Promise<Awaited<ReturnType<typeof resolveLink>>> {
     const reader = this.env.igReader;
     if (!reader || !isInstagramUrl(url)) return r;
     // after the checks of the public route that are not about a sign-in: 429, server error, no connection
@@ -832,7 +832,8 @@ export class Queue {
       return res;
     };
     // 1. PUBLIC PAGE STEP: no sign-in needed. The page itself may hold the media.
-    const pub = await step('public');
+    // the public page step may have run already, inside the resolver (round 11: it replaces the next public method)
+    const pub = pageStep ?? (await step('public'));
     if (pub.code === 'done' && pub.resolved) return pub.resolved;
     if (pub.code === 'rate-limited') {
       const e = itemErrorFor(pub.code);
@@ -867,9 +868,26 @@ export class Queue {
       if (this.lastIgAt && this.env.now() - this.lastIgAt < 3000) await this.env.pause();
       this.lastIgAt = this.env.now();
     }
-    let r = await resolveLink(url, this.env.fetch, this.env.pause);
+    // Round 11: a video post that a public method shows with the cover only goes to the public page step AT ONCE, before the other
+    // public methods and their pauses. The step runs only under the same rules as before (app in front or a held item).
+    let pageStep: ReaderResult | null = null;
+    const hook: CoverOnlyHook | undefined =
+      this.env.igReader && isInstagramUrl(url)
+        ? async (pageUrl: string) => {
+            const reader = this.env.igReader!;
+            const state = it.hold ? 'active' : (this.env.appState?.() ?? 'active');
+            const d = readerDecision({ isInstagram: true, resolved: { ok: false, slides: [], videoWithheld: true }, appState: state, alreadyRead: false });
+            if (d.use === false) return null;
+            const t0 = this.env.now();
+            const res = await reader.read(pageUrl, it.recordDir ?? it.id, 'public');
+            pageStep = res;
+            this.note(it, 'public page step', `${res.code}, ${res.items} item(s), ${res.route ?? 'no route'}, ${this.env.now() - t0} ms (before the other public methods)`);
+            return res.code === 'done' && res.resolved ? res.resolved : null;
+          }
+        : undefined;
+    let r = await resolveLink(url, this.env.fetch, this.env.pause, hook);
     if (isInstagramUrl(url)) this.lastIgAt = this.env.now();
-    r = await this.signedInRead(it, url, r);
+    r = await this.signedInRead(it, url, r, r.pageStepTried ? pageStep : null);
     this.note(it, 'resolve', r.ok ? `${r.slides.length} slide(s)` : `no media (${r.note ?? 'none'})`, { native: JSON.stringify(r.tried).slice(0, 400) });
     if (r.videoWithheld) {
       // Round 6: a video post must give the video. The cover picture is never saved as if it were the post.

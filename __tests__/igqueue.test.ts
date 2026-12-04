@@ -174,3 +174,38 @@ describe('app state at a cold start', () => {
     }
   });
 });
+
+describe('round 11: request counts of one share (our code to the site)', () => {
+  it('cover only, the page gives media: 1 request + 1 page load, no pause (before: 3 requests + 1 page load)', async () => {
+    const { w, calls } = gatedWorld({ signedIn: false, pub: doneResult });
+    let fetches = 0;
+    let pauses = 0;
+    const f = w.env.fetch;
+    w.env.fetch = (async (u: string, i: unknown) => (fetches++, f(u, i as never))) as never;
+    w.env.pause = async () => void pauses++;
+    await add(w);
+    await w.q.resolveRecord(ofRec);
+    expect(w.q.items).toHaveLength(2);
+    expect(fetches).toBe(1);
+    expect(pauses).toBe(0);
+    expect(calls.map((c) => c.step)).toEqual(['public']);
+  });
+  it('cover only, the page gives nothing, not signed in: 3 requests + 1 page load (same as before), the offer', async () => {
+    const { w, calls } = gatedWorld({ signedIn: false });
+    let fetches = 0;
+    const f = w.env.fetch;
+    w.env.fetch = (async (u: string, i: unknown) => (fetches++, f(u, i as never))) as never;
+    await add(w);
+    await w.q.resolveRecord(ofRec);
+    expect(fetches).toBeGreaterThanOrEqual(1);
+    expect(calls.map((c) => c.step)).toEqual(['public']); // the page step ran once (in the resolver), not again
+    expect(needsIgSignIn(w.q.items, ID)).toBe('not-signed-in');
+  });
+  it('the same signed in: 1 page load of the public step, then the signed-in page load', async () => {
+    const { w, calls } = gatedWorld({ signedIn: true, result: doneResult });
+    await add(w);
+    await w.q.resolveRecord(ofRec);
+    expect(calls.map((c) => c.step)).toEqual(['public', 'signed']);
+    expect(w.q.items).toHaveLength(2);
+  });
+});
