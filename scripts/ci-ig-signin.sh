@@ -31,7 +31,7 @@ share() { # case-name id code flow [path-kind p|reel]
   stop_app
   SEED_SETTINGS='{"forceBackgroundDownload":false}' SEED_TESTHOST="$IG" SEED_INTERACTIVE=1 SEED_LINK="https://www.instagram.com/$kind/$code/" node scripts/seed-sim-record.mjs "$GROUP_DIR" "$id" >> out/seed.log 2>&1
   local t0; t0="$(now)"
-  echo "$name open $t0" >> out/ig/times.txt
+  echo "$name open $t0 $id" >> out/ig/times.txt
   xcrun simctl openurl "$UDID" "tearsheetcollector://share?id=$id&src=photos&host=com.apple.mobileslideshow" > "out/ig/$name-openurl.txt" 2>&1 || true
   local rc=0
   maestro --device "$UDID" test --format junit --output "out/ig/maestro-$name.xml" --test-output-dir "out/screens/maestro-$name" ".maestro/$flow" > "out/ig/maestro-$name.log" 2>&1 || rc=$?
@@ -42,7 +42,7 @@ share() { # case-name id code flow [path-kind p|reel]
 share_warm() { # like share, but the app is not ended first
   local name="$1" id="$2" code="$3" flow="$4"
   SEED_SETTINGS='{"forceBackgroundDownload":false}' SEED_TESTHOST="$IG" SEED_INTERACTIVE=1 SEED_LINK="https://www.instagram.com/p/$code/" node scripts/seed-sim-record.mjs "$GROUP_DIR" "$id" >> out/seed.log 2>&1
-  echo "$name open $(now)" >> out/ig/times.txt
+  echo "$name open $(now) $id" >> out/ig/times.txt
   xcrun simctl openurl "$UDID" "tearsheetcollector://share?id=$id&src=photos&host=com.apple.mobileslideshow" > "out/ig/$name-openurl.txt" 2>&1 || true
   local rc=0
   maestro --device "$UDID" test --format junit --output "out/ig/maestro-$name.xml" --test-output-dir "out/screens/maestro-$name" ".maestro/$flow" > "out/ig/maestro-$name.log" 2>&1 || rc=$?
@@ -99,23 +99,30 @@ share check 20261203-140006-CHALL001A CHALL001 ig-check.yaml
 # the times: from the link to the selection page / the sign-in offer (page clock in the crumbs, time of day UTC)
 { echo "== times (seconds from simctl openurl to the line in the crumbs; the time of day of the crumbs is UTC) =="; cat out/ig/times.txt; grep -h "share page:" out/ig/crumbs-*.log | head -60; } > out/ig/times-summary.txt
 python3 - <<'PY' >> out/ig/times-summary.txt || true
-import re, glob, datetime
-opens = {}
+import re, datetime
 for l in open('out/ig/times.txt'):
-    n, _, t = l.split()
-    opens[n] = float(t)
-for n, t0 in opens.items():
+    n, _, t0, cid = l.split()
+    t0 = float(t0)
     try:
         lines = open(f'out/ig/crumbs-{n}.log').read().splitlines()
     except Exception:
         continue
     day = datetime.datetime.utcfromtimestamp(t0).date()
-    for l in lines:
-        m = re.match(r'(\d\d):(\d\d):(\d\d)\.(\d\d\d) \S+ (share page: .*(choose from|sign-in needed).*)', l)
-        if m:
+    started = False
+    for l2 in lines:
+        m = re.match(r'(\d\d):(\d\d):(\d\d)\.(\d\d\d) \S+ (share page: .*)', l2)
+        if not m:
+            continue
+        if f'start {cid}' in m.group(5):
+            started = True
+        if not started:
+            continue
+        if re.search(r'start|choose from|sign-in needed', m.group(5)):
             h, mi, s, ms = map(int, m.groups()[:4])
             t = datetime.datetime(day.year, day.month, day.day, h, mi, s, ms * 1000, tzinfo=datetime.timezone.utc).timestamp()
-            print(f'{n}: link to "{m.group(5)[:60]}" = {t - t0:.2f} s')
+            print(f'{n}: link tap to "{m.group(5)[:70]}" = {t - t0:.2f} s')
+            if re.search(r'choose from|sign-in needed', m.group(5)):
+                break
 PY
 cat out/ig/times-summary.txt | tail -20
 cp "$GROUP_DIR/state/queue.v1.json" out/ig/queue-after.json 2>/dev/null || true

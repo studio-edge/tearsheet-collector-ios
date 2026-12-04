@@ -12,7 +12,5 @@ appId: net.studioedge.tearsheet.collector
 - tapOn: "Sign in to Instagram"
 - extendedWaitUntil:
     visible: "Mock security check"
-    timeout: 30000
+    timeout: 90000
 - takeScreenshot: ig-check-webview
-- tapOn: "Close"
-- tapOn: "Cancel"

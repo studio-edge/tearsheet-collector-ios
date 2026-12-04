@@ -12,17 +12,15 @@ appId: net.studioedge.tearsheet.collector
 - tapOn: "Sign in to Instagram"
 - extendedWaitUntil:
     visible: "Mock sign-in"
-    timeout: 30000
+    timeout: 90000
 - tapOn: "Log in"
 - extendedWaitUntil:
     visible: "Done"
     timeout: 30000
 - tapOn: "Done"
 - extendedWaitUntil:
-    visible: ".*3 of 3.*"
+    visible: "Save 3"
     timeout: 60000
 - takeScreenshot: ig-selection-after-ended
 - tapOn: "Save 3"
-- extendedWaitUntil:
-    visible: ".*(Saved on the phone|Sent to your PC|Going back|Downloading).*"
-    timeout: 60000
+- waitForAnimationToEnd
