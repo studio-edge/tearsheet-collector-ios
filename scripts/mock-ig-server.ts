@@ -11,6 +11,7 @@
 //   APIONLY1 no data in the page, the info route answers  SHAPE001  no data anywhere (page shape not known)
 //   NOVID001 a video without a file address               CHALL001  redirect to /challenge/ (a security check)
 //   RATE0001 HTTP 429                                     PICONE01  one picture
+//   PUBCUT1 a public single video whose first download the server cuts in the middle; PUBCUT2 cuts every download
 //   PUBV1  a public post: the page holds the data without a sign-in    PUBM1  a public post: only meta tags (og:video)
 //   GATED1 to GATED6  carousel of 3 (picture, video, picture); the public route (/<kind>/<code>/embed/captioned/) gives no video file
 //   POST /__end-session  the session of the phone no longer matches (session ended case)
@@ -30,18 +31,20 @@ export interface MockIgOptions {
 export interface MockIg {
   origin: string;
   port: number;
-  stats: { loads: Record<string, number>; infoRequests: { id: string; hadAppId: boolean; csrfMatched: boolean }[]; posts: number; publicPosts: number; embedRequests: number; embedWithSession: number };
+  stats: { loads: Record<string, number>; infoRequests: { id: string; hadAppId: boolean; csrfMatched: boolean }[]; posts: number; publicPosts: number; embedRequests: number; embedWithSession: number; byCode: Record<string, { signed: number; nocookie: number }>; media: Record<string, number> };
   close(): Promise<void>;
 }
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypmp42'), Buffer.alloc(16), Buffer.alloc(40_000, 9)]);
 
+const CUTBODY = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypmp42'), Buffer.alloc(16), Buffer.alloc(3_000_000, 6)]);
+
 export async function startMockIg(opts: MockIgOptions = {}): Promise<MockIg> {
   let session = opts.sessionMarker ?? 'mock-session-value';
   const csrf = opts.csrfMarker ?? 'mock-csrf-value';
   const caption = opts.captionMarker ?? 'A made-up caption for the mock post';
-  const stats: MockIg['stats'] = { loads: {}, infoRequests: [], posts: 0, publicPosts: 0, embedRequests: 0, embedWithSession: 0 };
+  const stats: MockIg['stats'] = { loads: {}, infoRequests: [], posts: 0, publicPosts: 0, embedRequests: 0, embedWithSession: 0, byCode: {}, media: {} };
   let origin = '';
   const media = (n: string) => `${origin}/media/${n}.jpg`;
   const clip = (n: string) => `${origin}/media/${n}.mp4`;
@@ -70,6 +73,9 @@ export async function startMockIg(opts: MockIgOptions = {}): Promise<MockIg> {
       case 'GATED5':
       case 'GATED6':
         return { ...base, media_type: 8, carousel_media: [picItem(code.toLowerCase() + 'a'), vidItem(code.toLowerCase() + 'b'), picItem(code.toLowerCase() + 'c')] };
+      case 'PUBCUT1':
+      case 'PUBCUT2':
+        return { ...base, ...vidItem(code.toLowerCase().replace('pub', '')) };
       case 'PUBV1':
         return { ...base, media_type: 8, carousel_media: [picItem('pv1a'), vidItem('pv1b'), picItem('pv1c')] };
       case 'NOVID001':
@@ -122,6 +128,17 @@ export async function startMockIg(opts: MockIgOptions = {}): Promise<MockIg> {
       res.writeHead(200);
       return res.end('ok');
     }
+    if (path === '/media/cut1.mp4' || path === '/media/cut2.mp4') {
+      // round 12: a download whose connection the server ends in the middle (cut1: the first request only; cut2: every request)
+      const n = (stats.media[path] = (stats.media[path] ?? 0) + 1);
+      res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': String(CUTBODY.length) });
+      if (path === '/media/cut2.mp4' || n === 1) {
+        res.write(CUTBODY.subarray(0, CUTBODY.length / 2));
+        setTimeout(() => req.socket.destroy(), 300);
+        return;
+      }
+      return res.end(CUTBODY);
+    }
     if (path.startsWith('/media/')) {
       res.writeHead(200, { 'Content-Type': path.endsWith('.mp4') ? 'video/mp4' : 'image/png' });
       return res.end(path.endsWith('.mp4') ? MP4 : PNG);
@@ -137,6 +154,9 @@ export async function startMockIg(opts: MockIgOptions = {}): Promise<MockIg> {
     const m = /^\/(p|reel|tv)\/([A-Za-z0-9_-]+)\/$/.exec(path);
     if (m) {
       const isPublic = /^PUB/.test(m[2]); // public posts: the page answers without a sign-in
+      const bc = (stats.byCode[m[2]] ??= { signed: 0, nocookie: 0 });
+      if (signedIn(req)) bc.signed++;
+      else bc.nocookie++;
       if (!isPublic && !signedIn(req)) return redirect('/accounts/login/?next=' + encodeURIComponent(path));
       if (isPublic) stats.publicPosts++;
       else stats.posts++;

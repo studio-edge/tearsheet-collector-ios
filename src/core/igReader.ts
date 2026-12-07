@@ -51,6 +51,10 @@ export interface ReaderDiag {
   mediaKeys: string[];
   requestStatus: number | null;
   ms: number;
+  /** Round 12: what the page held (counts and words only). */
+  videoTags?: number;
+  wall?: boolean;
+  pathKind?: string;
 }
 export interface ReaderMessage {
   state: 'done' | 'login' | 'challenge' | 'nodata' | 'novideo' | 'other';
@@ -129,6 +133,9 @@ export function validateMessage(raw: unknown, testOrigin: string | null = null):
       mediaKeys: Array.isArray(d.mediaKeys) ? d.mediaKeys.filter((k): k is string => typeof k === 'string' && /^[A-Za-z0-9_]{1,40}$/.test(k)).slice(0, 24) : [],
       requestStatus: typeof d.requestStatus === 'number' ? Math.round(d.requestStatus) : null,
       ms: num(d.ms, 3_600_000),
+      videoTags: num(d.videoTags, 1000),
+      wall: d.wall === true,
+      pathKind: typeof d.pathKind === 'string' && /^[a-z_]{1,16}$/.test(d.pathKind) ? d.pathKind : 'other',
     };
   }
   return out;
@@ -329,4 +336,10 @@ export const SIGN_IN_CODES: ReaderCode[] = ['not-signed-in', 'public-no-media', 
 export function signInCodeOf(reason: string | undefined): ReaderCode | null {
   if (!reason) return null;
   return SIGN_IN_CODES.find((c) => TEXTS[c] === reason) ?? null;
+}
+
+/** Round 12: the shape of a page as one line: counts and words only (key names, never a value). */
+export function diagText(d: ReaderDiag | undefined): string {
+  if (!d) return 'no page data';
+  return `blocks=${d.jsonBlocks} mediaBlock=${d.hasMediaBlock ? 'yes' : 'no'} keys=${d.mediaKeys.join(',') || 'none'} videoTags=${d.videoTags ?? 0} wall=${d.wall ? 'yes' : 'no'} path=${d.pathKind ?? 'other'} request=${d.requestStatus ?? 'none'} ms=${d.ms}`;
 }

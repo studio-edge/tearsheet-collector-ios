@@ -53,9 +53,14 @@ interface MediaDetail {
 
 /** The best MP4 of a video: the highest bitrate with content type video/mp4 (animated GIFs come as one MP4 too). */
 export function bestMp4(variants: Variant[] | undefined): string | undefined {
-  const mp4 = (variants ?? []).filter((v) => v.url && (v.content_type ?? '').includes('mp4'));
+  return mp4Variants(variants)[0]?.url;
+}
+
+/** Round 12: every progressive MP4 variant, the largest bitrate first. A playlist (m3u8, x-mpegURL) is never a download. */
+export function mp4Variants(variants: Variant[] | undefined): Variant[] {
+  const mp4 = (variants ?? []).filter((v) => v.url && (v.content_type ?? '').toLowerCase() === 'video/mp4' && !/\.m3u8(\?|$)/i.test(v.url));
   mp4.sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0));
-  return mp4[0]?.url;
+  return mp4;
 }
 
 /** A photo address in full size. */
@@ -75,8 +80,18 @@ export function slidesFromTweet(json: any): { slides: ResolvedSlide[]; author?: 
   for (const m of details) {
     if (m.type === 'photo' && m.media_url_https) slides.push({ url: fullSizePhoto(m.media_url_https), kind: 'image' });
     else if ((m.type === 'video' || m.type === 'animated_gif') && m.media_url_https) {
-      const mp4 = bestMp4(m.video_info?.variants);
-      if (mp4) slides.push({ url: mp4, kind: 'video', cover: m.media_url_https, duration: m.video_info?.duration_millis ? m.video_info.duration_millis / 1000 : undefined });
+      const list = mp4Variants(m.video_info?.variants);
+      const mp4 = list[0]?.url;
+      if (mp4) {
+        slides.push({
+          url: mp4,
+          kind: 'video',
+          cover: m.media_url_https,
+          duration: m.video_info?.duration_millis ? m.video_info.duration_millis / 1000 : undefined,
+          bitrate: list[0].bitrate,
+          alt: list.slice(1).map((v) => v.url as string),
+        });
+      }
     }
   }
   // older answers without mediaDetails: photos[] and video

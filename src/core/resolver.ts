@@ -11,6 +11,9 @@ export interface ResolvedSlide {
   /** Round 9: the cover picture of a video slide (the preview on the selection page) and its length in seconds. */
   cover?: string;
   duration?: number;
+  /** Round 12: lower variants of the same video (largest first) and the nominal bitrate of `url`. */
+  alt?: string[];
+  bitrate?: number;
 }
 
 export interface Resolved {
@@ -42,7 +45,7 @@ export type Pause = () => Promise<void>;
  * (one page load, no pause before it, it replaces the next method). It gives the media (`ok`) or null; null = go on with the
  * remaining methods as before.
  */
-export type CoverOnlyHook = (pageUrl: string) => Promise<Resolved | null>;
+export type CoverOnlyHook = (pageUrl: string) => Promise<Resolved | null | 'stop'>;
 
 function toSlides(list: Slide[] | undefined, pictures: string[], videos: string[], kind?: string): ResolvedSlide[] {
   const slides: ResolvedSlide[] = [];
@@ -130,6 +133,12 @@ export async function resolveInstagram(sharedUrlIn: string, fetchFn: FetchFn, pa
           hookDone = true;
           const page = await onCoverOnly(result.pageUrl).catch(() => null);
           result.pageStepTried = true;
+          // 'stop': the signed-in page step ran and gave no media: no more public methods
+          if (page === 'stop') {
+            result.videoWithheld = true;
+            result.note = 'the page gave no media';
+            return result;
+          }
           if (page && page.ok && page.slides.length > 0 && !page.slides.every((x) => x.coverOnly)) return { ...page, tried: [...result.tried, ...page.tried] };
         }
         continue;

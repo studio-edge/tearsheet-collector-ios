@@ -21,6 +21,7 @@ import {
   readSignedInPost,
   safeLine,
   validateMessage,
+  diagText,
   type PageHost,
   type ReaderCode,
 } from '../src/core/igReader';
@@ -241,6 +242,17 @@ describe('public page step (no sign-in)', () => {
     const signed = await readSignedInPost(post('p', 'GATED1'), deps(host), 'signed-in');
     expect(signed.code).toBe('done');
     expect(signed.step).toBe('signed-in');
+  });
+  it('round 12: the shape of the page is kept (counts and words only): wall yes, path kind, video tags, key counts', async () => {
+    const host = new MockWebHost(mock.origin);
+    const r = await readSignedInPost(post('p', 'GATED1'), deps(host), 'public-page');
+    expect(r.diag).toMatchObject({ wall: true, pathKind: 'accounts', videoTags: 0, jsonBlocks: 0, hasMediaBlock: false });
+    expect(diagText(r.diag)).toMatch(/^blocks=0 mediaBlock=no keys=none videoTags=0 wall=yes path=accounts request=none ms=\d+$/);
+    // a hostile path kind is dropped to "other"
+    const m = validateMessage({ v: 1, state: 'nodata', diag: { jsonBlocks: 1, hasMediaBlock: false, mediaKeys: ['a_b'], requestStatus: null, ms: 5, videoTags: 2, wall: false, pathKind: 'x y/<z>' } });
+    expect(m!.diag!.pathKind).toBe('other');
+    expect(diagText(m!.diag)).toContain('keys=a_b videoTags=2 wall=no');
+    expect(diagText(undefined)).toBe('no page data');
   });
   it('the public step never makes the extra request, also when the page has no data (page shape not known: key names and counts)', async () => {
     const host = new MockWebHost(mock.origin);

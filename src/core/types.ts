@@ -94,7 +94,7 @@ export type QStatus = 'queued' | 'retry' | 'attention' | 'done';
 export type Source =
   | { type: 'file'; path: string; originalName?: string; mime?: string }
   | { type: 'link'; url: string; page?: string; bookmark?: boolean; title?: string }
-  | { type: 'remote'; url: string; pageUrl?: string; headers?: Record<string, string> };
+  | { type: 'remote'; url: string; pageUrl?: string; headers?: Record<string, string>; /** Round 12: lower variants of the same video (largest first), the last fallback. */ alt?: string[]; /** Round 12: nominal bitrate of the chosen variant (for the error record). */ bitrate?: number };
 
 /** One line of the history of an item (diagnostics, fix round 2): each step with time, result, HTTP status, bytes, path. */
 export interface HistoryLine {

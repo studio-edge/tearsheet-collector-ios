@@ -149,13 +149,18 @@ export interface ShareProgress {
   count: number;
   /** All files are on the phone: the page may go back to the source app. */
   onPhone: boolean;
+  /** Round 12: an item of this share is in a retry (the page offers "Back to ..." and "Open the queue"). */
+  retrying?: boolean;
+  /** Round 12: every file of the share is sent to the PC (the background task of the page can end). */
+  allSent?: boolean;
 }
 
 /** Share of the page work done by one item. The page ends when the file is on the phone (prepared); the upload runs after it. */
 export function itemFraction(it: QueueItem): number {
   if (['prepared', 'created', 'sending', 'uploaded', 'done'].includes(it.phase)) return 1;
   // phase 'new': a link is resolved first, then the file is downloaded
-  if (it.source.type === 'remote') return it.history?.some((h) => h.step === 'download') ? 0.5 : 0.15;
+  // a download that failed and waits for its retry has no bytes: the bar must not say 50 % at 0 of 1
+  if (it.source.type === 'remote') return it.status === 'retry' ? 0.05 : it.history?.some((h) => h.step === 'download' && h.result === 'start') ? 0.4 : 0.15;
   if (it.source.type === 'link') return 0.05;
   return 0.3;
 }
@@ -194,12 +199,12 @@ export function shareProgress(items: QueueItem[], id: string, src: ShareSource, 
     // What is true now: the files are on the phone; the upload runs in the background (never "sent" before the bytes are sent)
     const title = sent === mine.length ? 'Sent to your PC' : 'Saved on the phone';
     const detail = sent === mine.length ? (mine.length > 1 ? `${mine.length} items sent to your PC` : 'Sent to your PC') : `The upload to your PC runs in the background (${sent} of ${mine.length} sent).`;
-    return { state: 'done', fraction: 1, title, detail, count: mine.length, onPhone: true };
+    return { state: 'done', fraction: 1, title, detail, count: mine.length, onPhone: true, allSent: sent === mine.length };
   }
   const retry = mine.find((i) => i.status === 'retry');
   const isLink = mine.some((i) => i.source.type === 'link');
   const title = src === 'instagram' && (isLink || mine.some((i) => i.source.type === 'remote')) ? 'Downloading from Instagram' : mine.some((i) => i.source.type === 'remote' || isLink) ? 'Downloading' : 'Saving your share';
   const have = mine.filter(onPhone).length;
   const detail = `${have} of ${mine.length} on the phone` + (retry ? ' (trying again: ' + (retry.reason ?? 'waiting') + ')' : '');
-  return { state: 'working', fraction, title, detail, count: mine.length, onPhone: false };
+  return { state: 'working', fraction, title, detail, count: mine.length, onPhone: false, retrying: !!retry };
 }

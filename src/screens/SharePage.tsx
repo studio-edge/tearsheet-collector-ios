@@ -50,6 +50,12 @@ export default function SharePage({ link, state, onClose }: Props) {
   const firstItem = itemsOfRecord(state.items, link.id)[0];
   const sourceLink = firstItem?.linkUrl ?? firstItem?.pending?.pageUrl ?? null;
   const goneBack = useRef(false);
+  const bgTask = useRef<number | null>(null);
+  const endTask = () => {
+    const t = bgTask.current;
+    bgTask.current = null;
+    if (t !== null) void core.endBackground(t);
+  };
   const savedOnce = useRef(false);
   const [signCode, setSignCode] = useState<ReaderCode | null>(null);
   const [signOpen, setSignOpen] = useState(false);
@@ -139,12 +145,20 @@ export default function SharePage({ link, state, onClose }: Props) {
     goneBack.current = true;
     setReturning(true);
     const task = await core.beginBackground('share-finish');
-    setTimeout(() => void core.endBackground(task), 28_000);
+    bgTask.current = task;
+    // the task ends when the uploads end (effect below); this timer is only the last limit, before iOS ends it by force
+    setTimeout(() => endTask(), 25_000);
     const how = await returnToSource(link.host, link.src, sourceLink);
     crumb(`share page: back to the source app by ${how ?? 'no method'} after ${Date.now() - startedAt.current} ms`);
     setReturned(how);
     setReturning(false);
   };
+
+  // Round 12: the background task of this page ends when every file is sent to the PC (it was ended by force after 30 s before)
+  useEffect(() => {
+    if (progress.allSent) endTask();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [progress.allSent]);
 
   // 3. the files are on the phone: go back at once (the upload runs on in the background)
   useEffect(() => {
@@ -258,6 +272,13 @@ export default function SharePage({ link, state, onClose }: Props) {
       {finished && returned === 'none' && returning ? <Text style={styles.detail}>Going back...</Text> : null}
       {finished && returned === null ? (
         <Text style={styles.detail}>{'Could not go back by itself. Use the mark at the top left of the screen (◀ ' + name + ') to go back.'}</Text>
+      ) : null}
+      {progress.retrying && !attention ? (
+        // Round 12: while an item tries again the page does not trap him: he can go back to the source app, the item goes on in the queue
+        <View style={styles.buttons}>
+          <Button title={`Back to ${name}`} onPress={() => void goBack()} />
+          <Button title="Open the queue" onPress={onClose} />
+        </View>
       ) : null}
       {attention && !state.paired ? <Button title="Open the queue" onPress={onClose} /> : null}
       {attention && state.paired ? (

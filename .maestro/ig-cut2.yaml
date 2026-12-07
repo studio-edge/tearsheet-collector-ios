@@ -1,0 +1,22 @@
+appId: net.studioedge.tearsheet.collector
+---
+# the system question of simctl openurl (Open this app?): wait for it, then tap it
+- extendedWaitUntil:
+    visible: "Open in.*"
+    timeout: 20000
+    optional: true
+- runFlow:
+    when:
+      visible: "Open in.*"
+    commands:
+      - tapOn: "Open"
+# round 12: every download is cut: the page that tries again shows "Back to ..." and "Open the queue" (and not a bar at 50 %)
+- extendedWaitUntil:
+    visible: "Save 1"
+    timeout: 90000
+- tapOn: "Save 1"
+- extendedWaitUntil:
+    visible: "Back to .*"
+    timeout: 120000
+- assertVisible: "Open the queue"
+- takeScreenshot: ig-retry-page

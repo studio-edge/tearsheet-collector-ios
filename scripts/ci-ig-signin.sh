@@ -127,6 +127,28 @@ echo "OFFER: $OFFER_N of $TAP_N trials showed the offer" | tee -a out/ig/tap-sum
 echo "FIRST-TAP: $TAP_OK of $TAP_N first taps opened the sign-in page" | tee -a out/ig/tap-summary.txt
 [ "$TAP_OK" = "$TAP_N" ] && pass first-tap-$TAP_OK-of-$TAP_N || fail "first-tap $TAP_OK of $TAP_N"
 
+# round 12 case 1: a video whose first download the server cuts in the middle completes after the retry
+share cut1 20261207-150001-CUTONEAA PUBCUT1 ig-cut1.yaml
+wait_group cut1-video-completes-after-retry ig:PUBCUT1 1
+CUT1=$(ig_stats | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log((JSON.parse(s).media||{})['/media/cut1.mp4']||0))")
+[ "$CUT1" -ge 2 ] && pass cut1-server-served-the-file-again-after-the-cut-$CUT1-requests || fail "cut1: the mock served the file $CUT1 times (wanted at least 2)"
+
+# round 12 case 2: every download is cut: the retry page has the two buttons; after the last try the item needs attention with the reason
+share cut2 20261207-150002-CUTTWOAA PUBCUT2 ig-cut2.yaml
+CUT2=fail; : > out/ig/cut2-final.txt
+for _ in $(seq 1 160); do
+  R="$(node -e "
+const fs=require('fs');let q;try{q=JSON.parse(fs.readFileSync(process.argv[1]+'/state/queue.v1.json','utf8'));}catch(e){process.exit(1)}
+const items=(Array.isArray(q)?q:q.items||[]).filter(i=>(i.recordDir||'').includes('CUTTWO'));
+for(const i of items){console.log(JSON.stringify({status:i.status,retries:i.retries,reason:i.reason,errors:(i.history||[]).filter(h=>h.step==='download'&&h.result==='error').map(h=>h.native)}));}
+" "$GROUP_DIR" 2>/dev/null)"
+  echo "$R" > out/ig/cut2-final.txt
+  if echo "$R" | grep -q '"status":"attention"' && echo "$R" | grep -q "failed after 5 tries"; then CUT2=ok; break; fi
+  sleep 3
+done
+[ "$CUT2" = "ok" ] && pass cut2-after-the-last-try-needs-attention-with-the-reason || fail "cut2: the item did not end with attention and the reason (see out/ig/cut2-final.txt)"
+cp "$DATA/Documents/crumbs.log" out/ig/crumbs-cut2-end.log 2>/dev/null || true
+
 # 1. not signed in: offer, sign in on the mock page, the same share goes on, Save 3
 share offer 20261203-140001-GATED1AA GATED1 ig-offer.yaml
 wait_group offer-3-items-on-server ig:GATED1 3
@@ -136,6 +158,12 @@ wait_group offer-3-items-on-server ig:GATED1 3
 # 2. COLD START, signed in (the app was ended before the link): the hidden web view must be mounted before the reader starts
 share cold-signed 20261203-140002-GATED2AA GATED2 ig-signed.yaml
 wait_group cold-signed-3-items-on-server ig:GATED2 3
+# round 12 case 3: signed in, cover-only video, cold start: the selection page in 4 s or less, no page load without the sign-in for this post
+MS=$(grep -h "choose from after" out/ig/crumbs-cold-signed.log | awk '/start 20261203-140002-GATED2AA/ {on=1} END{}' ; awk '/start 20261203-140002-GATED2AA/ {on=1} on && /choose from after/ {print; exit}' out/ig/crumbs-cold-signed.log | sed -E 's/.*after ([0-9]+) ms.*//')
+NC=$(ig_stats | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(((JSON.parse(s).byCode||{}).GATED2||{}).nocookie))")
+echo "cold-signed: selection page after $MS ms; page loads of /p/GATED2/ without the sign-in: $NC" | tee -a out/ig/status.txt
+[ -n "$MS" ] && [ "$MS" -le 4000 ] && pass cold-signed-selection-page-in-4-s-or-less || fail "cold-signed selection page after ${MS:-none} ms (wanted 4000 or less)"
+[ "$NC" = "0" ] && pass cold-signed-0-page-loads-without-sign-in || fail "cold-signed: $NC page loads without the sign-in (wanted 0)"
 # 2b. WARM START, signed in (the app is open when the link comes)
 xcrun simctl launch "$UDID" "$BUNDLE" > /dev/null 2>&1; sleep 8
 share_warm warm-signed 20261203-140007-GATED6AA GATED6 ig-signed.yaml

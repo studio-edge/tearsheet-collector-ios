@@ -75,7 +75,9 @@ describe('X resolver', () => {
   });
   it('one video: the best MP4, with its cover and length', async () => {
     const r = await resolveX(`https://twitter.com/a/status/${ID}`, fakeFetch({ [API]: { status: 200, body: tweet([video(1)]) } }) as never);
-    expect(r.slides).toEqual([{ url: 'https://video.example.test/V1_2176000.mp4', kind: 'video', cover: 'https://pbs.example.test/ext_tw_video_thumb/V1.jpg', duration: 12.5 }]);
+    expect(r.slides).toEqual([{ url: 'https://video.example.test/V1_2176000.mp4', kind: 'video', cover: 'https://pbs.example.test/ext_tw_video_thumb/V1.jpg', duration: 12.5, bitrate: 2176000, alt: ['https://video.example.test/V1_832000.mp4', 'https://video.example.test/V1_256000.mp4'] }]);
+    // round 12: a playlist is never a download, the lower MP4 variants are the fallbacks (largest first)
+    expect(r.slides[0].alt!.some((u) => /m3u8/.test(u))).toBe(false);
   });
   it('photo and video mixed keep the order of the post; an animated GIF is a video (MP4)', async () => {
     const gif = { type: 'animated_gif', media_url_https: 'https://pbs.example.test/tweet_video_thumb/G.jpg', video_info: { variants: [{ bitrate: 0, content_type: 'video/mp4', url: 'https://video.example.test/G.mp4' }] } };

@@ -52,7 +52,7 @@ describe('queue hook of the signed-in reader', () => {
     const { w, calls } = gatedWorld({ signedIn: true, result: doneResult });
     await add(w);
     await w.q.resolveRecord(ofRec);
-    expect(calls).toEqual([{ url: SHARED, key: REC, step: 'public' }, { url: SHARED, key: REC, step: 'signed' }]);
+    expect(calls).toEqual([{ url: SHARED, key: REC, step: 'signed' }]); // round 12: signed in = the signed-in step at once
     expect(w.q.items).toHaveLength(2);
     expect(w.q.items.map((i) => i.pending?.kind)).toEqual(['video', 'image']);
     expect(w.q.items.every((i) => i.hold)).toBe(true);
@@ -79,7 +79,7 @@ describe('queue hook of the signed-in reader', () => {
     await w.q.reopenHeld(ofRec);
     expect(needsIgSignIn(w.q.items, ID)).toBeNull();
     await w.q.resolveRecord(ofRec);
-    expect(calls.map((c) => c.step)).toEqual(['public', 'signed']);
+    expect(calls.map((c) => c.step)).toEqual(['signed']);
     expect(w.q.items).toHaveLength(2);
   });
   it('never in the background: the item waits (retry), the reader is not called', async () => {
@@ -134,7 +134,7 @@ describe('Try again of an OLD attention item', () => {
     await w.q.retry(it.id);
     expect(forgotten).toEqual([REC]);
     await w.q.run();
-    expect(calls.map((c) => c.step).slice(-2)).toEqual(['public', 'signed']);
+    expect(calls.map((c) => c.step).slice(-1)).toEqual(['signed']);
     expect(w.q.items.length).toBe(2);
   });
 });
@@ -148,11 +148,11 @@ describe('public page step in the queue', () => {
     expect(w.q.items).toHaveLength(2);
     expect(needsIgSignIn(w.q.items, ID)).toBeNull();
   });
-  it('(c) signed in, the public page step answers: the signed-in step does not run', async () => {
+  it('(c) round 12: signed in, cover-only video: the signed-in step runs at once, the public page step does not run', async () => {
     const { w, calls } = gatedWorld({ signedIn: true, pub: doneResult, result: doneResult });
     await add(w);
     await w.q.resolveRecord(ofRec);
-    expect(calls.map((c) => c.step)).toEqual(['public']);
+    expect(calls.map((c) => c.step)).toEqual(['signed']);
     expect(w.q.items).toHaveLength(2);
   });
   it('(b) not signed in, a wall: attention with the new text and the sign-in offer; the old text is gone', async () => {
@@ -201,11 +201,11 @@ describe('round 11: request counts of one share (our code to the site)', () => {
     expect(calls.map((c) => c.step)).toEqual(['public']); // the page step ran once (in the resolver), not again
     expect(needsIgSignIn(w.q.items, ID)).toBe('not-signed-in');
   });
-  it('the same signed in: 1 page load of the public step, then the signed-in page load', async () => {
+  it('the same signed in (round 12): ONE signed-in page load, no public page load, 1 request', async () => {
     const { w, calls } = gatedWorld({ signedIn: true, result: doneResult });
     await add(w);
     await w.q.resolveRecord(ofRec);
-    expect(calls.map((c) => c.step)).toEqual(['public', 'signed']);
+    expect(calls.map((c) => c.step)).toEqual(['signed']);
     expect(w.q.items).toHaveLength(2);
   });
 });

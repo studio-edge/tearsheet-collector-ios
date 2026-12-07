@@ -4,7 +4,7 @@
 import { ApiError, InboxClient } from './client';
 import { pathVariants } from './paths';
 import { cleanMime, extFromContentType, isHeic, stripExtension, typeFromName } from './mime';
-import { itemErrorFor, outcomeText, readerDecision, type ReaderResult } from './igReader';
+import { diagText, itemErrorFor, outcomeText, readerDecision, type ReaderResult } from './igReader';
 import { resolveLink, type CoverOnlyHook, type Pause } from './resolver';
 import { sharedSlideOfX } from './xresolver';
 import {
@@ -33,7 +33,7 @@ export interface QueueFiles {
   move(from: string, to: string): Promise<void>;
   mkdirs(dir: string): Promise<void>;
   /** Downloads to `dest`. Returns the status and the content type. Follows redirects. */
-  download(url: string, dest: string, headers: Record<string, string>): Promise<{ status: number; contentType: string | null; detail?: { native?: string; wrote?: string } }>;
+  download(url: string, dest: string, headers: Record<string, string>, opts?: { preferBackground?: boolean }): Promise<{ status: number; contentType: string | null; detail?: { native?: string; wrote?: string } }>;
   /** HEIC to JPEG (quality 0.92). Writes `dest`. */
   heicToJpeg(path: string, dest: string): Promise<void>;
 }
@@ -75,6 +75,13 @@ const FEED_KEY = 'feed.since.v1';
 const SRC_KEY = 'ingested.v1';
 
 /** A failure that is not an HTTP answer of the inbox server. */
+/** Round 12: what a download error text says (words only). */
+export function downloadErrorInfo(text: string): { code: 'connection-lost' | 'offline' | 'timeout' | 'other'; http: number | null } {
+  const m = /\b([45]\d\d)\b/.exec(text);
+  const code = /connection was lost|-1005/i.test(text) ? 'connection-lost' : /offline|not connected|-1009/i.test(text) ? 'offline' : /timed out|-1001/i.test(text) ? 'timeout' : 'other';
+  return { code, http: m ? Number(m[1]) : null };
+}
+
 export class ItemError extends Error {
   constructor(message: string, public retryable: boolean, public retryAfterMs?: number) {
     super(message);
@@ -131,7 +138,7 @@ export class Queue {
       remove: (p) => f.remove(r(p)),
       move: (a, b) => f.move(r(a), r(b)),
       mkdirs: (d) => f.mkdirs(r(d)),
-      download: (u, d, h) => f.download(u, r(d), h),
+      download: (u, d, h, o) => f.download(u, r(d), h, o),
       heicToJpeg: (a, b) => f.heicToJpeg(r(a), r(b)),
     };
   }
@@ -618,10 +625,31 @@ export class Queue {
       this.note(it, 'download', 'start', { path: tmp });
       const dlStart = this.env.now();
       try {
-        res = await this.fs.download(src.url, tmp, { ...(this.env.downloadHeaders ?? {}), ...(src.headers ?? {}) });
+        // a video can be large (X gives 200 MB for 4 minutes) and the page goes back to the source app: a video uses the iOS background session
+        res = await this.fs.download(src.url, tmp, { ...(this.env.downloadHeaders ?? {}), ...(src.headers ?? {}) }, { preferBackground: it.pending?.kind === 'video' });
       } catch (e) {
-        this.note(it, 'download', 'error', { path: tmp, error: String((e as Error)?.message ?? e) });
-        throw new ItemError(`Download interrupted: ${String((e as Error)?.message ?? e)}`, true);
+        const text = String((e as Error)?.message ?? e);
+        const info = downloadErrorInfo(text);
+        let host = '';
+        try {
+          host = new URL(src.url).host;
+        } catch {
+          /* keep empty */
+        }
+        const have = await this.fs.exists(tmp).catch(() => false);
+        const got = have ? await this.fs.size(tmp).catch(() => 0) : 0;
+        // the error record: code, HTTP status (none: no answer), bytes received, host, nominal bitrate. No account name, no path of the post.
+        this.note(it, 'download', 'error', { path: tmp, error: text, native: JSON.stringify({ code: info.code, http: info.http, bytes: got, host, bitrate: src.bitrate ?? null, tryNo: it.retries + 1 }) });
+        // a lost connection: the third failure goes to the next lower variant; the fifth ends the item with the reason
+        // any failure without an answer (not HTTP, not offline) of a video: variants and an end
+        if (info.code !== 'offline' && (it.pending?.kind === 'video' || (src.alt && src.alt.length > 0))) {
+          if (it.retries >= 4) throw new ItemError(`The download failed after ${it.retries + 1} tries (connection lost, ${got} bytes received from ${host}). Try again later or open the post in the app.`, false);
+          if (it.retries >= 2 && src.alt && src.alt.length > 0) {
+            it.source = { ...src, url: src.alt[0], alt: src.alt.slice(1), bitrate: undefined };
+            this.note(it, 'download', 'lower variant', { native: JSON.stringify({ host, left: src.alt.length - 1 }) });
+          }
+        }
+        throw new ItemError(`Download interrupted: ${text}`, true);
       }
       const wrote = await this.fs.exists(tmp).catch(() => false);
       const wroteBytes = wrote ? await this.fs.size(tmp).catch(() => undefined) : undefined;
@@ -810,9 +838,15 @@ export class Queue {
    * of the signed-in reader gives the slides (same `Resolved` shape). Never runs in the background. An outcome that is not
    * "done" ends the item with a fixed text (no error text of the page).
    */
-  private async signedInRead(it: QueueItem, url: string, r: Awaited<ReturnType<typeof resolveLink>>, pageStep: ReaderResult | null = null): Promise<Awaited<ReturnType<typeof resolveLink>>> {
+  private async signedInRead(it: QueueItem, url: string, r: Awaited<ReturnType<typeof resolveLink>>, pageStep: ReaderResult | null = null, signedStep: ReaderResult | null = null): Promise<Awaited<ReturnType<typeof resolveLink>>> {
     const reader = this.env.igReader;
     if (!reader || !isInstagramUrl(url)) return r;
+    if (signedStep && signedStep.code === 'done') return r;
+    if (signedStep) {
+      // the signed-in step already ran (it replaced the public steps); it gave no media: its fixed text
+      const e = itemErrorFor(signedStep.code);
+      throw new ItemError(e.text, e.retryable, e.retryAfterMs);
+    }
     // after the checks of the public route that are not about a sign-in: 429, server error, no connection
     if (r.tried.some((t) => t.status === 429)) return r;
     if (r.tried.length > 0 && r.tried.every((t) => t.status === null || t.status >= 500)) return r;
@@ -828,7 +862,7 @@ export class Queue {
     const step = async (which: 'public' | 'signed') => {
       const t0 = this.env.now();
       const res = await reader.read(r.pageUrl || url, key, which);
-      this.note(it, which === 'public' ? 'public page step' : 'signed-in step', `${res.code}, ${res.items} item(s), ${res.route ?? 'no route'}, ${this.env.now() - t0} ms`);
+      this.note(it, which === 'public' ? 'public page step' : 'signed-in step', `${res.code}, ${res.items} item(s), ${res.route ?? 'no route'}, ${this.env.now() - t0} ms${res.code === 'done' ? '' : '; page: ' + diagText(res.diag)}`);
       return res;
     };
     // 1. PUBLIC PAGE STEP: no sign-in needed. The page itself may hold the media.
@@ -871,6 +905,7 @@ export class Queue {
     // Round 11: a video post that a public method shows with the cover only goes to the public page step AT ONCE, before the other
     // public methods and their pauses. The step runs only under the same rules as before (app in front or a held item).
     let pageStep: ReaderResult | null = null;
+    let signedStep: ReaderResult | null = null;
     const hook: CoverOnlyHook | undefined =
       this.env.igReader && isInstagramUrl(url)
         ? async (pageUrl: string) => {
@@ -879,15 +914,22 @@ export class Queue {
             const d = readerDecision({ isInstagram: true, resolved: { ok: false, slides: [], videoWithheld: true }, appState: state, alreadyRead: false });
             if (d.use === false) return null;
             const t0 = this.env.now();
+            // Round 12: signed in: the signed-in step at once (no public page step, no other public methods before it); one page load
+            if (await reader.signedIn()) {
+              const sres = await reader.read(pageUrl, it.recordDir ?? it.id, 'signed');
+              signedStep = sres;
+              this.note(it, 'signed-in step', `${sres.code}, ${sres.items} item(s), ${sres.route ?? 'no route'}, ${this.env.now() - t0} ms (first, signed in)${sres.code === 'done' ? '' : ', ' + diagText(sres.diag)}`);
+              return sres.code === 'done' && sres.resolved ? sres.resolved : 'stop';
+            }
             const res = await reader.read(pageUrl, it.recordDir ?? it.id, 'public');
             pageStep = res;
-            this.note(it, 'public page step', `${res.code}, ${res.items} item(s), ${res.route ?? 'no route'}, ${this.env.now() - t0} ms (before the other public methods)`);
+            this.note(it, 'public page step', `${res.code}, ${res.items} item(s), ${res.route ?? 'no route'}, ${this.env.now() - t0} ms (before the other public methods); page: ${diagText(res.diag)}`);
             return res.code === 'done' && res.resolved ? res.resolved : null;
           }
         : undefined;
     let r = await resolveLink(url, this.env.fetch, this.env.pause, hook);
     if (isInstagramUrl(url)) this.lastIgAt = this.env.now();
-    r = await this.signedInRead(it, url, r, r.pageStepTried ? pageStep : null);
+    r = await this.signedInRead(it, url, r, r.pageStepTried ? pageStep : null, signedStep);
     this.note(it, 'resolve', r.ok ? `${r.slides.length} slide(s)` : `no media (${r.note ?? 'none'})`, { native: JSON.stringify(r.tried).slice(0, 400) });
     if (r.videoWithheld) {
       // Round 6: a video post must give the video. The cover picture is never saved as if it were the post.
@@ -938,7 +980,7 @@ export class Queue {
       };
     };
     // This item becomes slide 1; the other slides are new items next to it.
-    it.source = { type: 'remote', url: r.slides[0].url, pageUrl: r.pageUrl };
+    it.source = { type: 'remote', url: r.slides[0].url, pageUrl: r.pageUrl, alt: r.slides[0].alt, bitrate: r.slides[0].bitrate };
     it.pending = pendingFor(1, r.slides[0]);
     if (r.slides[0].coverOnly && r.code) it.details = { ...it.details, notes: joinNotes(it.details.notes, 'video not available (cover picture only)') };
     for (let i = 1; i < r.slides.length; i++) {
@@ -949,7 +991,7 @@ export class Queue {
         createdAt: it.createdAt,
         phase: 'new',
         status: 'queued',
-        source: { type: 'remote', url: slide.url, pageUrl: r.pageUrl },
+        source: { type: 'remote', url: slide.url, pageUrl: r.pageUrl, alt: slide.alt, bitrate: slide.bitrate },
         details: slide.coverOnly ? { ...details, notes: joinNotes(details.notes, 'video not available (cover picture only)') } : details,
         itemSource: it.itemSource,
         pending: pendingFor(i + 1, slide),

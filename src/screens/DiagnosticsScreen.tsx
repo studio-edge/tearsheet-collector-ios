@@ -13,10 +13,11 @@ import type { ProfileInfo } from '../diag/profile';
 import { buildReport } from '../diag/report';
 import { nativeBackground } from '../../modules/tearsheet-background';
 import { core } from '../native/core';
-import { crumbTail } from '../native/crumbs';
+import { crumb, crumbTail } from '../native/crumbs';
 import { IG_TEST_MARK } from '../native/igTestBuild';
 import { diagLines } from '../core/igSession';
-import { igSession, webviewCookieCount } from '../native/igWeb';
+import { currentOrigin, igSession, nativePageHost, webviewCookieCount } from '../native/igWeb';
+import { diagText, readSignedInPost, safeLine } from '../core/igReader';
 import { runSelfTest, selfTestText } from '../native/selfTest';
 import NativeSmoke from './NativeSmoke';
 
@@ -40,6 +41,7 @@ export default function DiagnosticsScreen() {
       setTesting(false);
     }
   };
+  const [pageLab, setPageLab] = useState<string[]>([]);
   const [proof, setProof] = useState<GroupProof[]>([]);
   const [profile, setProfile] = useState<ProfileInfo | null>(null);
 
@@ -99,6 +101,7 @@ export default function DiagnosticsScreen() {
         lastError: core.lastError,
         selfTest: core.lastSelfTest,
         breadcrumbs: crumbTail(60),
+        publicPageStepLab: pageLab,
         instagramSignIn: diagLines(await igSession.load(), await webviewCookieCount(), IG_TEST_MARK),
         appGroupLookup: await nativeBackground?.groupReport().then((t) => JSON.parse(t)).catch((e: unknown) => String(e)),
         queue: core.queue.items.map((i) => ({ id: i.id.slice(0, 8), phase: i.phase, status: i.status, retries: i.retries, reason: i.reason, kind: i.meta?.kind, name: i.meta?.name, size: i.meta?.size, group: i.meta?.group, source: i.source.type, linkUrl: i.linkUrl, history: i.history })),
@@ -133,6 +136,24 @@ export default function DiagnosticsScreen() {
             for (const u of all) await runLab(u);
           }}
         />
+
+        <Button
+          title="Run the public page step on the last shared Instagram link"
+          disabled={busy}
+          onPress={async () => {
+            // one page load, no sign-in, no request of the script; shows what the page held (counts and words only)
+            const fromQueue = core.queue.items.map((i) => i.linkUrl).filter((u): u is string => !!u && isInstagramUrl(u));
+            const fromRecords = (inbox?.records ?? []).flatMap((r) => findInstagramUrls(r));
+            const url = [...fromRecords, ...fromQueue].pop();
+            if (!url) return setPageLab(['no Instagram link found']);
+            setPageLab(['running...']);
+            const r = await readSignedInPost(url, { host: nativePageHost, origin: currentOrigin(), now: () => Date.now(), log: (l) => crumb(safeLine(l)) }, 'public-page');
+            setPageLab([`code=${r.code} step=${r.step} route=${r.route ?? 'none'} items=${r.items} ms=${r.ms}`, diagText(r.diag)]);
+          }}
+        />
+        {pageLab.map((l, i) => (
+          <Text key={i} selectable>{l}</Text>
+        ))}
 
         <Text style={styles.heading}>This app</Text>
         <Text selectable>Bundle ID: {truthy(Application.applicationId)}</Text>

@@ -130,11 +130,11 @@ export const nativeFiles: QueueFiles & PartFiles = {
     const d = new Directory(dir);
     if (!d.exists) d.create({ intermediates: true });
   },
-  async download(url, dest, headers) {
+  async download(url, dest, headers, opts) {
     const target = fileOf(dest);
     let status = 200;
     let native: string | undefined;
-    const foreground = !forceBackgroundDownload && AppState.currentState === 'active';
+    const foreground = !forceBackgroundDownload && !opts?.preferBackground && AppState.currentState === 'active';
     if (bgTransfers && !foreground) {
       // Background session: the download goes on when the app is suspended or ended, and a second call
       // for the same target attaches to the running task (no double download). The target is not deleted first.
@@ -156,7 +156,20 @@ export const nativeFiles: QueueFiles & PartFiles = {
       } catch (e) {
         const m = /\b(4\d\d|5\d\d)\b/.exec(String((e as Error)?.message ?? e));
         if (m) return { status: Number(m[1]), contentType: null };
-        throw e;
+        // Round 12: a lost connection in the foreground session (the app left the front, a network change): one clean retry in the
+        // iOS background session, which goes on by itself when the network returns and when the app is suspended.
+        if (bgTransfers && /connection was lost|-1005/i.test(String((e as Error)?.message ?? e))) {
+          try {
+            const r = await bgTransfers.run('download', url, dest, headers);
+            if (r.status < 200 || r.status >= 300) return { status: r.status, contentType: null, detail: { native: JSON.stringify({ mode: 'foreground failed, then background', status: r.status }) } };
+            native = JSON.stringify({ mode: 'foreground failed, then background', status: r.status });
+          } catch (e2) {
+            if (e2 instanceof TransferError) throw new Error(e2.message);
+            throw e2;
+          }
+        } else {
+          throw e;
+        }
       }
     }
     let contentType: string | null = null;

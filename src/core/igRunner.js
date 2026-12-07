@@ -49,13 +49,25 @@ function igMessage(state, route, post, extra) {
   return msg;
 }
 
+var IG_COMPLETE_AT = 0;
+function igPathKind() {
+  var seg = String(location.pathname || '').split('/')[1] || 'root';
+  return /^[a-z_]{1,16}$/.test(seg) ? seg : 'other';
+}
+
 function igDiag(texts, json, requestStatus) {
   var keys = [];
   var m = mediaOf(json);
   if (m && typeof m === 'object') keys = Object.keys(m).slice(0, 24);
   var has = false;
   for (var i = 0; i < texts.length; i++) if (texts[i] && texts[i].indexOf('xdt_api__v1__media__shortcode__web_info') >= 0) has = true;
-  return { jsonBlocks: texts.length, hasMediaBlock: has, mediaKeys: keys, requestStatus: requestStatus === undefined ? null : requestStatus, ms: Date.now() - IG_START };
+  var vt = 0;
+  try {
+    vt = document.querySelectorAll('video').length;
+  } catch (e) {
+    vt = 0;
+  }
+  return { jsonBlocks: texts.length, hasMediaBlock: has, mediaKeys: keys, requestStatus: requestStatus === undefined ? null : requestStatus, ms: Date.now() - IG_START, videoTags: vt, wall: igPathState() === 'login', pathKind: igPathKind() };
 }
 
 var igRequested = false;
@@ -126,7 +138,7 @@ function igTick() {
   if (IG_SENT) return;
   var st = igPathState();
   if (IG_MODE === 'probe') return igSend({ v: 1, state: st === 'login' ? 'login' : st === 'challenge' ? 'challenge' : 'other' });
-  if (st) return igSend({ v: 1, state: st });
+  if (st) return igSend({ v: 1, state: st, diag: igDiag([], null, null) });
   if (igRequested) return;
   var ref = postRefFromUrl(location.href);
   if (!ref) return igSend({ v: 1, state: 'nodata', diag: igDiag([], null, null) });
@@ -140,7 +152,11 @@ function igTick() {
     // PUBLIC PAGE STEP: no sign-in, NO extra request. The page data, else a video address that the page itself holds.
     var found = document.readyState === 'complete' ? igPublicVideo() : null;
     if (found) return igSend(found);
-    if (waited > 8000) igSend({ v: 1, state: 'nodata', diag: igDiag(texts, null, null) });
+    // the page data is in the page when it has loaded: 1.5 s after "complete" is the end (it was a flat 8 s: real iPhone 2026-12-07)
+    if (document.readyState === 'complete') {
+      if (!IG_COMPLETE_AT) IG_COMPLETE_AT = Date.now();
+      if (Date.now() - IG_COMPLETE_AT > 1500) igSend({ v: 1, state: 'nodata', diag: igDiag(texts, null, null) });
+    } else if (waited > 8000) igSend({ v: 1, state: 'nodata', diag: igDiag(texts, null, null) });
     return;
   }
   if (document.readyState === 'complete' && waited > 800) return igRequestOnce(ref.code, texts);
