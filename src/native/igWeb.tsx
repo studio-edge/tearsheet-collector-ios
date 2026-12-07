@@ -13,6 +13,7 @@ import { igOrigin, probeSignInState, readSignedInPost, ReaderGate, ReaderLoadErr
 import { EMPTY_SESSION, loadSession, saveSession, type IgSessionState } from '../core/igSession';
 import { core } from './core';
 import { IG_TEST_BUILD } from './igTestBuild';
+import { createStartWatchdog, type StartWatchdog } from '../core/igWatchdog';
 import { crumb } from './crumbs';
 
 /** The test host override counts only in a development build or in the CI simulator build (never in the published .ipa). */
@@ -81,6 +82,9 @@ interface Job {
   id: number;
   url: string;
   mode: 'post' | 'probe' | 'public';
+  /** Round 12: 0 = first web view, 1 = the second try after "no start in 5 s". */
+  attempt: number;
+  wd?: StartWatchdog;
   done(r: RawLoad): void;
   fail(code: 'timeout' | 'load-error' | 'rate-limited'): void;
 }
@@ -107,6 +111,7 @@ export const nativePageHost: PageHost = {
         id: nextId++,
         url,
         mode,
+        attempt: 0,
         done: (r) => finish(() => resolve(r)),
         fail: (c) => finish(() => reject(new ReaderLoadError(c))),
       };
@@ -147,6 +152,25 @@ export function IgReaderHost() {
     };
   }, []);
   const job = current;
+  // Round 12: a hidden web view that gives no "load start" in 5 s is made again, once (covers the public page step, the signed-in step,
+  // the sign-in check probe and the Diagnostics button: they all use this host)
+  useEffect(() => {
+    if (!job) return;
+    const wd = createStartWatchdog({
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+      now: () => Date.now(),
+      onRetry: () => {
+        job.attempt = 1;
+        setTick((t) => t + 1);
+      },
+      log: (l) => crumb(safeLine(l)),
+    });
+    job.wd = wd;
+    wd.start();
+    return () => wd.stop();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [job?.id]);
   // WARM-UP: two blank hidden web views (one with the persistent store, one without a session) stay mounted, so that the
   // WebKit processes already run when the first real page is needed (the first page load of a process took 2 to 8 s).
   const warm = (
@@ -163,14 +187,17 @@ export function IgReaderHost() {
     {warm}
     <View pointerEvents="none" style={{ position: 'absolute', left: 0, bottom: 0, width: 1, height: 1, opacity: 0.02 }}>
       <WebView
-        key={job.id}
+        key={`${job.id}-${job.attempt}`}
         source={{ uri: job.url }}
         sharedCookiesEnabled={false}
         // the PUBLIC page step uses a web view that holds no sign-in session (a non-persistent data store)
         incognito={job.mode === 'public'}
         javaScriptEnabled
         injectedJavaScript={pageScript(job.mode)}
-        onLoadStart={() => crumb(`reader web view: load start (${job.mode}) +${since()} ms`)}
+        onLoadStart={() => {
+          job.wd?.markStarted();
+          crumb(`reader web view: load start (${job.mode}) +${since()} ms`);
+        }}
         onLoadEnd={() => crumb(`reader web view: load end (${job.mode}) +${since()} ms`)}
         onMessage={(e: WebViewMessageEvent): void => {
           crumb(`reader web view: message (${job.mode}) +${since()} ms`);

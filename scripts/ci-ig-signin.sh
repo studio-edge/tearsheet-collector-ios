@@ -138,8 +138,7 @@ const item=ib.items.filter(i=>(i.name||'').includes('PUBCUT1'));
 const lines=['cut1 requests for the file: '+log.length+' '+JSON.stringify(log),'cut1 items on the mock inbox: '+JSON.stringify(item.map(i=>({name:i.name,size:i.size,status:i.status})))];
 const ok=log.length>=2 && log[0].cut===true && log.some((m,k)=>k>0&&m.cut===false) && item.length===1 && item[0].size===3000028;
 lines.push('cut1 verdict: '+(ok?'PASS':'FAIL'));
-console.log(lines.join('
-')); process.exit(ok?0:1)" | tee out/ig/cut1-proof.txt && pass cut1-first-download-cut-then-whole-file-on-the-mock-inbox || fail "cut1 proof (see out/ig/cut1-proof.txt)"
+console.log(lines.join(String.fromCharCode(10))); process.exitCode=ok?0:1" | tee out/ig/cut1-proof.txt && pass cut1-first-download-cut-then-whole-file-on-the-mock-inbox || fail "cut1 proof (see out/ig/cut1-proof.txt)"
 
 # round 12 case 2: every download of the best variant is cut: the retry page has the two buttons (flow), the lower variant is tried after the third failure, the item is saved from it
 share cut2 20261207-150002-CUTTWOAA PUBCUT2 ig-cut2.yaml
@@ -162,8 +161,7 @@ const hist=items.flatMap(i=>(i.history||[]).filter(h=>h.step==='download').map(h
 const lines=['cut2 requests for the best variant (all cut): '+best.length,'cut2 requests for the lower variant: '+low.length,'cut2 download history of the app: '+JSON.stringify(hist),'cut2 items on the mock inbox: '+JSON.stringify(item.map(i=>({name:i.name,size:i.size,status:i.status})))];
 const ok=best.length>=3 && best.every(m=>m.cut) && low.length>=1 && item.length===1 && item[0].size>0;
 lines.push('cut2 verdict: '+(ok?'PASS':'FAIL'));
-console.log(lines.join('
-')); process.exit(ok?0:1)" | tee out/ig/cut2-proof.txt && pass cut2-lower-variant-after-the-third-failure-and-saved || fail "cut2 proof (see out/ig/cut2-proof.txt)"
+console.log(lines.join(String.fromCharCode(10))); process.exitCode=ok?0:1" | tee out/ig/cut2-proof.txt && pass cut2-lower-variant-after-the-third-failure-and-saved || fail "cut2 proof (see out/ig/cut2-proof.txt)"
 
 # 1. not signed in: offer, sign in on the mock page, the same share goes on, Save 3
 share offer 20261203-140001-GATED1AA GATED1 ig-offer.yaml
