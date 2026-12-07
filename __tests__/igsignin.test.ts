@@ -87,6 +87,14 @@ describe('parser (copied from the extension)', () => {
     expect(p.caption).toBe('hello');
     expect(leafOf(null)).toBeNull();
   });
+  it('round 12: a video has lower renditions as fallbacks (largest first, the chosen one not included)', () => {
+    const j = { items: [{ code: 'ABCDE12345', media_type: 2, video_versions: [{ url: 'https://a.cdn.example.com/lo.mp4', width: 360, height: 640 }, { url: 'https://a.cdn.example.com/hi.mp4', width: 720, height: 1280 }, { url: 'https://a.cdn.example.com/mid.mp4', width: 540, height: 960 }], image_versions2: { candidates: [{ url: 'https://a.cdn.example.com/c.jpg', width: 5, height: 5 }] } }] };
+    const p = parsePost(j, 'ABCDE12345');
+    expect(p.items[0].url).toBe('https://a.cdn.example.com/hi.mp4');
+    expect((p.items[0] as { alt?: string[] }).alt).toEqual(['https://a.cdn.example.com/mid.mp4', 'https://a.cdn.example.com/lo.mp4']);
+    const m = validateMessage({ v: 1, state: 'done', route: 'page-data', slides: [{ kind: 'video', url: 'https://a.cdn.example.com/hi.mp4', width: 1, height: 1, alt: ['https://a.cdn.example.com/mid.mp4', 'https://evil.example.org/x.mp4', 'javascript:1'] }] });
+    expect(m!.slides[0].alt).toEqual(['https://a.cdn.example.com/mid.mp4']);
+  });
   it('the older graphql shape', () => {
     const p = parsePost({ graphql: { shortcode_media: { shortcode: 'ABCDE12345', owner: { username: 'o' }, __typename: 'GraphImage', display_url: 'https://a.cdn.example.com/d.jpg', edge_media_to_caption: { edges: [{ node: { text: 't' } }] } } } });
     expect(p.items.length).toBe(1);

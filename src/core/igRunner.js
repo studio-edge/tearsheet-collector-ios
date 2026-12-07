@@ -42,7 +42,7 @@ function igMessage(state, route, post, extra) {
     msg.caption = post.caption || undefined;
     msg.unreadable = post.videosUnreadable || 0;
     msg.slides = post.items.map(function (s) {
-      return { kind: s.kind, url: s.url, width: s.width, height: s.height, cover: s.poster || undefined, duration: s.duration || undefined };
+      return { kind: s.kind, url: s.url, width: s.width, height: s.height, cover: s.poster || undefined, duration: s.duration || undefined, alt: s.alt && s.alt.length ? s.alt : undefined };
     });
   } else if (post) msg.unreadable = post.videosUnreadable || 0;
   if (extra) msg.diag = extra;

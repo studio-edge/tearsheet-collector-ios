@@ -130,24 +130,40 @@ echo "FIRST-TAP: $TAP_OK of $TAP_N first taps opened the sign-in page" | tee -a 
 # round 12 case 1: a video whose first download the server cuts in the middle completes after the retry
 share cut1 20261207-150001-CUTONEAA PUBCUT1 ig-cut1.yaml
 wait_group cut1-video-completes-after-retry ig:PUBCUT1 1
-CUT1=$(ig_stats | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log((JSON.parse(s).media||{})['/media/cut1.mp4']||0))")
-[ "$CUT1" -ge 2 ] && pass cut1-server-served-the-file-again-after-the-cut-$CUT1-requests || fail "cut1: the mock served the file $CUT1 times (wanted at least 2)"
+ig_stats > out/ig/cut-mock-ig.json; inbox_stats > out/ig/cut-inbox.json
+node -e "
+const ig=require('./out/ig/cut-mock-ig.json'), ib=require('./out/ig/cut-inbox.json');
+const log=ig.mediaLog.filter(m=>m.path==='/media/cut1.mp4');
+const item=ib.items.filter(i=>(i.name||'').includes('PUBCUT1'));
+const lines=['cut1 requests for the file: '+log.length+' '+JSON.stringify(log),'cut1 items on the mock inbox: '+JSON.stringify(item.map(i=>({name:i.name,size:i.size,status:i.status})))];
+const ok=log.length>=2 && log[0].cut===true && log.some((m,k)=>k>0&&m.cut===false) && item.length===1 && item[0].size===3000028;
+lines.push('cut1 verdict: '+(ok?'PASS':'FAIL'));
+console.log(lines.join('
+')); process.exit(ok?0:1)" | tee out/ig/cut1-proof.txt && pass cut1-first-download-cut-then-whole-file-on-the-mock-inbox || fail "cut1 proof (see out/ig/cut1-proof.txt)"
 
-# round 12 case 2: every download is cut: the retry page has the two buttons; after the last try the item needs attention with the reason
+# round 12 case 2: every download of the best variant is cut: the retry page has the two buttons (flow), the lower variant is tried after the third failure, the item is saved from it
 share cut2 20261207-150002-CUTTWOAA PUBCUT2 ig-cut2.yaml
-CUT2=fail; : > out/ig/cut2-final.txt
+CUT2=fail
 for _ in $(seq 1 200); do
-  R="$(node -e "
-const fs=require('fs');let q;try{q=JSON.parse(fs.readFileSync(process.argv[1]+'/state/queue.v1.json','utf8'));}catch(e){process.exit(1)}
-const items=(Array.isArray(q)?q:q.items||[]).filter(i=>(i.recordDir||'').includes('CUTTWO'));
-for(const i of items){console.log(JSON.stringify({status:i.status,retries:i.retries,reason:i.reason,errors:(i.history||[]).filter(h=>h.step==='download'&&h.result==='error').map(h=>h.native)}));}
-" "$GROUP_DIR" 2>/dev/null)"
-  echo "$R" > out/ig/cut2-final.txt
-  if echo "$R" | grep -q '"status":"attention"' && echo "$R" | grep -q "failed after 5 tries"; then CUT2=ok; break; fi
+  inbox_stats > out/ig/cut2-inbox.json
+  if node -e "const ib=require('./out/ig/cut2-inbox.json');process.exit(ib.items.some(i=>(i.name||'').includes('PUBCUT2')&&i.size>0)?0:1)"; then CUT2=ok; break; fi
   sleep 3
 done
-[ "$CUT2" = "ok" ] && pass cut2-after-the-last-try-needs-attention-with-the-reason || fail "cut2: the item did not end with attention and the reason (see out/ig/cut2-final.txt)"
+ig_stats > out/ig/cut2-mock-ig.json
+cp "$GROUP_DIR/state/queue.v1.json" out/ig/cut2-queue.json 2>/dev/null || true
 cp "$DATA/Documents/crumbs.log" out/ig/crumbs-cut2-end.log 2>/dev/null || true
+node -e "
+const ig=require('./out/ig/cut2-mock-ig.json'), ib=require('./out/ig/cut2-inbox.json');
+const best=ig.mediaLog.filter(m=>m.path==='/media/cut2.mp4'), low=ig.mediaLog.filter(m=>m.path==='/media/cut2-low.mp4');
+const item=ib.items.filter(i=>(i.name||'').includes('PUBCUT2'));
+let q={items:[]};try{q=require('./out/ig/cut2-queue.json')}catch(e){}
+const items=(Array.isArray(q)?q:q.items||[]).filter(i=>(i.recordDir||'').includes('CUTTWO'));
+const hist=items.flatMap(i=>(i.history||[]).filter(h=>h.step==='download').map(h=>h.result+' '+(h.native||'')));
+const lines=['cut2 requests for the best variant (all cut): '+best.length,'cut2 requests for the lower variant: '+low.length,'cut2 download history of the app: '+JSON.stringify(hist),'cut2 items on the mock inbox: '+JSON.stringify(item.map(i=>({name:i.name,size:i.size,status:i.status})))];
+const ok=best.length>=3 && best.every(m=>m.cut) && low.length>=1 && item.length===1 && item[0].size>0;
+lines.push('cut2 verdict: '+(ok?'PASS':'FAIL'));
+console.log(lines.join('
+')); process.exit(ok?0:1)" | tee out/ig/cut2-proof.txt && pass cut2-lower-variant-after-the-third-failure-and-saved || fail "cut2 proof (see out/ig/cut2-proof.txt)"
 
 # 1. not signed in: offer, sign in on the mock page, the same share goes on, Save 3
 share offer 20261203-140001-GATED1AA GATED1 ig-offer.yaml

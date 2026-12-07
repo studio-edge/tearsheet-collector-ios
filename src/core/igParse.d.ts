@@ -5,6 +5,7 @@ export interface IgLeaf {
   height: number;
   poster: string | null;
   duration: number;
+  alt?: string[];
 }
 export interface IgParsed {
   ok: boolean;

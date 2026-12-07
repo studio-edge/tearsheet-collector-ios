@@ -1,0 +1,31 @@
+appId: net.studioedge.tearsheet.collector
+---
+# The iOS question "Open in TEARSHEET Collector?" of `simctl openurl` (the simulator tool; it is not shown on a real iPhone by the
+# phone app). Tap Open when it shows, up to three times (it can come again); do nothing when it does not show.
+- extendedWaitUntil:
+    visible: "Open in.*"
+    timeout: 15000
+    optional: true
+- runFlow:
+    when:
+      visible: "Open in.*"
+    commands:
+      - tapOn: "Open"
+- extendedWaitUntil:
+    visible: "Open in.*"
+    timeout: 4000
+    optional: true
+- runFlow:
+    when:
+      visible: "Open in.*"
+    commands:
+      - tapOn: "Open"
+- extendedWaitUntil:
+    visible: "Open in.*"
+    timeout: 4000
+    optional: true
+- runFlow:
+    when:
+      visible: "Open in.*"
+    commands:
+      - tapOn: "Open"

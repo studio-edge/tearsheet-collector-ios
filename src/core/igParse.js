@@ -58,7 +58,22 @@ export function leafOf(m) {
   var isVideo = m.media_type === 2 || m.is_video === true || (Array.isArray(m.video_versions) && m.video_versions.length > 0) || /Video/.test(String(m.__typename || ''));
   if (isVideo) {
     var duration = Number(m.video_duration) || 0;
-    if (vidUrl) return { kind: 'video', url: vidUrl, width: Number(vid && vid.width) || 0, height: Number(vid && vid.height) || 0, poster: picUrl, duration: duration };
+    if (vidUrl) {
+      // lower renditions of the same video (largest first): the fallback after repeated download failures (round 12)
+      var alts = [];
+      if (Array.isArray(m.video_versions)) {
+        var others = m.video_versions.filter(function (c) {
+          return c && c.url && c.url !== vidUrl;
+        });
+        others.sort(function (a, b) {
+          return igArea(b) - igArea(a);
+        });
+        alts = others.slice(0, 3).map(function (c) {
+          return c.url;
+        });
+      }
+      return { kind: 'video', url: vidUrl, width: Number(vid && vid.width) || 0, height: Number(vid && vid.height) || 0, poster: picUrl, duration: duration, alt: alts };
+    }
     return { kind: 'video-unreadable', url: null, width: 0, height: 0, poster: picUrl, duration: duration };
   }
   if (!picUrl) return null;

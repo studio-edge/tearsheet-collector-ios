@@ -1,25 +1,6 @@
 appId: net.studioedge.tearsheet.collector
 ---
-# the system question of simctl openurl (Open this app?): wait for it, then tap it (run 7: it was not tapped in time)
-- extendedWaitUntil:
-    visible: "Open in.*"
-    timeout: 20000
-    optional: true
-- runFlow:
-    when:
-      visible: "Open in.*"
-    commands:
-      - tapOn: "Open"
-# the question can come a second time (run 47766954064: the first tap was not enough)
-- extendedWaitUntil:
-    visible: "Open in.*"
-    timeout: 4000
-    optional: true
-- runFlow:
-    when:
-      visible: "Open in.*"
-    commands:
-      - tapOn: "Open"
+- runFlow: _openin.yaml
 # FIRST-TAP CHECK: the offer shows, ONE tap on "Sign in to Instagram" (no retry), the sign-in page must open within 30 s.
 - extendedWaitUntil:
     visible: "Instagram needs your sign-in"

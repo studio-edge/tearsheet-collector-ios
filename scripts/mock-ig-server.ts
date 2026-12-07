@@ -31,7 +31,7 @@ export interface MockIgOptions {
 export interface MockIg {
   origin: string;
   port: number;
-  stats: { loads: Record<string, number>; infoRequests: { id: string; hadAppId: boolean; csrfMatched: boolean }[]; posts: number; publicPosts: number; embedRequests: number; embedWithSession: number; byCode: Record<string, { signed: number; nocookie: number }>; media: Record<string, number> };
+  stats: { loads: Record<string, number>; infoRequests: { id: string; hadAppId: boolean; csrfMatched: boolean }[]; posts: number; publicPosts: number; embedRequests: number; embedWithSession: number; byCode: Record<string, { signed: number; nocookie: number }>; media: Record<string, number>; mediaLog: { path: string; range: string | null; sentBytes: number; cut: boolean }[] };
   close(): Promise<void>;
 }
 
@@ -44,7 +44,7 @@ export async function startMockIg(opts: MockIgOptions = {}): Promise<MockIg> {
   let session = opts.sessionMarker ?? 'mock-session-value';
   const csrf = opts.csrfMarker ?? 'mock-csrf-value';
   const caption = opts.captionMarker ?? 'A made-up caption for the mock post';
-  const stats: MockIg['stats'] = { loads: {}, infoRequests: [], posts: 0, publicPosts: 0, embedRequests: 0, embedWithSession: 0, byCode: {}, media: {} };
+  const stats: MockIg['stats'] = { loads: {}, infoRequests: [], posts: 0, publicPosts: 0, embedRequests: 0, embedWithSession: 0, byCode: {}, media: {}, mediaLog: [] };
   let origin = '';
   const media = (n: string) => `${origin}/media/${n}.jpg`;
   const clip = (n: string) => `${origin}/media/${n}.mp4`;
@@ -131,14 +131,19 @@ export async function startMockIg(opts: MockIgOptions = {}): Promise<MockIg> {
     if (path === '/media/cut1.mp4' || path === '/media/cut2.mp4') {
       // round 12: a download whose connection the server ends in the middle (cut1: the first request only; cut2: every request)
       const n = (stats.media[path] = (stats.media[path] ?? 0) + 1);
+      const range = typeof req.headers.range === 'string' ? req.headers.range : null;
+      const doCut = path === '/media/cut2.mp4' || n === 1;
+      const half = CUTBODY.length / 2;
       res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': String(CUTBODY.length) });
-      if (path === '/media/cut2.mp4' || n === 1) {
-        res.write(CUTBODY.subarray(0, CUTBODY.length / 2));
+      stats.mediaLog.push({ path, range, sentBytes: doCut ? half : CUTBODY.length, cut: doCut });
+      if (doCut) {
+        res.write(CUTBODY.subarray(0, half));
         setTimeout(() => req.socket.destroy(), 300);
         return;
       }
       return res.end(CUTBODY);
     }
+    if (path === '/media/cut2-low.mp4') stats.mediaLog.push({ path, range: null, sentBytes: MP4.length, cut: false });
     if (path.startsWith('/media/')) {
       res.writeHead(200, { 'Content-Type': path.endsWith('.mp4') ? 'video/mp4' : 'image/png' });
       return res.end(path.endsWith('.mp4') ? MP4 : PNG);

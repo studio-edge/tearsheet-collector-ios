@@ -44,6 +44,8 @@ export interface ReaderSlide {
   height: number;
   cover?: string;
   duration?: number;
+  /** Round 12: lower renditions of a video (the fallback after repeated download failures). */
+  alt?: string[];
 }
 export interface ReaderDiag {
   jsonBlocks: number;
@@ -122,6 +124,10 @@ export function validateMessage(raw: unknown, testOrigin: string | null = null):
       const slide: ReaderSlide = { kind: r.kind, url: r.url, width: num(r.width), height: num(r.height) };
       if (r.cover !== undefined && isMediaUrl(r.cover, testOrigin)) slide.cover = r.cover;
       if (typeof r.duration === 'number' && r.duration > 0) slide.duration = Math.min(r.duration, 86400);
+      if (Array.isArray(r.alt)) {
+        const good = r.alt.slice(0, 3).filter((u): u is string => isMediaUrl(u, testOrigin));
+        if (good.length) slide.alt = good;
+      }
       out.slides.push(slide);
     }
   }
@@ -213,7 +219,7 @@ export function readerUrl(pageUrl: string, origin: string): { url: string; ref: 
 }
 
 function slidesOf(m: ReaderMessage): ResolvedSlide[] {
-  return m.slides.map((s) => ({ url: s.url, kind: s.kind, cover: s.cover, duration: s.duration }));
+  return m.slides.map((s) => ({ url: s.url, kind: s.kind, cover: s.cover, duration: s.duration, alt: s.alt }));
 }
 
 /** Reads ONE post page with the sign-in. Never throws. */
