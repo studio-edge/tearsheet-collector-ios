@@ -625,8 +625,7 @@ export class Queue {
       this.note(it, 'download', 'start', { path: tmp });
       const dlStart = this.env.now();
       try {
-        // a video can be large (X gives 200 MB for 4 minutes) and the page goes back to the source app: a video uses the iOS background session
-        res = await this.fs.download(src.url, tmp, { ...(this.env.downloadHeaders ?? {}), ...(src.headers ?? {}) }, { preferBackground: it.pending?.kind === 'video' });
+        res = await this.fs.download(src.url, tmp, { ...(this.env.downloadHeaders ?? {}), ...(src.headers ?? {}) }, undefined);
       } catch (e) {
         const text = String((e as Error)?.message ?? e);
         const info = downloadErrorInfo(text);
@@ -649,7 +648,8 @@ export class Queue {
             this.note(it, 'download', 'lower variant', { native: JSON.stringify({ host, left: src.alt.length - 1 }) });
           }
         }
-        throw new ItemError(`Download interrupted: ${text}`, true);
+        // a failed download without an answer: short waits (3, 10, 30, 60 s) so that the retry page and the end come soon
+        throw new ItemError(`Download interrupted: ${text}`, true, info.code === 'offline' ? undefined : [3000, 10000, 30000, 60000][Math.min(it.retries, 3)]);
       }
       const wrote = await this.fs.exists(tmp).catch(() => false);
       const wroteBytes = wrote ? await this.fs.size(tmp).catch(() => undefined) : undefined;

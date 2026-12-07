@@ -160,7 +160,12 @@ export const nativeFiles: QueueFiles & PartFiles = {
         // iOS background session, which goes on by itself when the network returns and when the app is suspended.
         if (bgTransfers && /connection was lost|-1005/i.test(String((e as Error)?.message ?? e))) {
           try {
-            const r = await bgTransfers.run('download', url, dest, headers);
+            // the background session goes on by itself and never reports an error for a cut download: stop waiting after 45 s (the
+            // native task goes on; the next try attaches to it) so that the queue can count the failure
+            const r = await Promise.race([
+              bgTransfers.run('download', url, dest, headers),
+              new Promise<never>((_, rej) => setTimeout(() => rej(new Error('The network connection was lost (the background retry did not finish in 45 s)')), 45_000)),
+            ]);
             if (r.status < 200 || r.status >= 300) return { status: r.status, contentType: null, detail: { native: JSON.stringify({ mode: 'foreground failed, then background', status: r.status }) } };
             native = JSON.stringify({ mode: 'foreground failed, then background', status: r.status });
           } catch (e2) {

@@ -41,11 +41,11 @@ describe('lost connection during a video download', () => {
     expect(downloadErrorInfo('The request timed out.').code).toBe('timeout');
     expect(downloadErrorInfo('HTTP 503').http).toBe(503);
   });
-  it('a video uses the background session (preferBackground) and completes after one lost connection', async () => {
+  it('a video completes after one lost connection (the retry comes after the short wait)', async () => {
     const { w, tried } = setup(1);
     await addVideo(w);
     await runAll(w, 3);
-    expect(tried[0]).toBe(BEST + ' [bg]');
+    expect(tried[0]).toBe(BEST);
     expect(tried.length).toBeGreaterThanOrEqual(2);
     expect(w.q.items[0].phase).not.toBe('new');
     expect(w.q.items[0].status).not.toBe('attention');

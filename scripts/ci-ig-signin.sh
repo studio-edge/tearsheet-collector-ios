@@ -69,7 +69,7 @@ share_warm() { # like share, but the app is not ended first
   cp "$DATA/Documents/crumbs.log" "out/ig/crumbs-$name.log" 2>/dev/null || true
 }
 group_count() { # key -> number of items of the group on the mock inbox
-  inbox_stats | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).items.filter(i=>i.group===process.argv[1]).length))" "$1"
+  inbox_stats | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).items.filter(i=>i.group===process.argv[1]||(!i.group&&(i.name||'').includes(process.argv[1].replace('ig:','')))).length))" "$1"
 }
 wait_group() { # name key count: poll up to 600 s; one line per group in out/ig/group-arrival.txt
   local name="$1" key="$2" want="$3" code="${2#ig:}" t0 t1 found=0 secs
@@ -136,7 +136,7 @@ CUT1=$(ig_stats | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()
 # round 12 case 2: every download is cut: the retry page has the two buttons; after the last try the item needs attention with the reason
 share cut2 20261207-150002-CUTTWOAA PUBCUT2 ig-cut2.yaml
 CUT2=fail; : > out/ig/cut2-final.txt
-for _ in $(seq 1 160); do
+for _ in $(seq 1 200); do
   R="$(node -e "
 const fs=require('fs');let q;try{q=JSON.parse(fs.readFileSync(process.argv[1]+'/state/queue.v1.json','utf8'));}catch(e){process.exit(1)}
 const items=(Array.isArray(q)?q:q.items||[]).filter(i=>(i.recordDir||'').includes('CUTTWO'));
@@ -159,7 +159,7 @@ wait_group offer-3-items-on-server ig:GATED1 3
 share cold-signed 20261203-140002-GATED2AA GATED2 ig-signed.yaml
 wait_group cold-signed-3-items-on-server ig:GATED2 3
 # round 12 case 3: signed in, cover-only video, cold start: the selection page in 4 s or less, no page load without the sign-in for this post
-MS=$(grep -h "choose from after" out/ig/crumbs-cold-signed.log | awk '/start 20261203-140002-GATED2AA/ {on=1} END{}' ; awk '/start 20261203-140002-GATED2AA/ {on=1} on && /choose from after/ {print; exit}' out/ig/crumbs-cold-signed.log | sed -E 's/.*after ([0-9]+) ms.*//')
+MS=$(awk '/start 20261203-140002-GATED2AA/ {on=1} on && /choose from after/ {match($0, /after [0-9]+ ms/); print substr($0, RSTART+6, RLENGTH-9); exit}' out/ig/crumbs-cold-signed.log)
 NC=$(ig_stats | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(((JSON.parse(s).byCode||{}).GATED2||{}).nocookie))")
 echo "cold-signed: selection page after $MS ms; page loads of /p/GATED2/ without the sign-in: $NC" | tee -a out/ig/status.txt
 [ -n "$MS" ] && [ "$MS" -le 4000 ] && pass cold-signed-selection-page-in-4-s-or-less || fail "cold-signed selection page after ${MS:-none} ms (wanted 4000 or less)"

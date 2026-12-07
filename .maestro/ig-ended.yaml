@@ -10,6 +10,16 @@ appId: net.studioedge.tearsheet.collector
       visible: "Open in.*"
     commands:
       - tapOn: "Open"
+# the question can come a second time (run 47766954064: the first tap was not enough)
+- extendedWaitUntil:
+    visible: "Open in.*"
+    timeout: 4000
+    optional: true
+- runFlow:
+    when:
+      visible: "Open in.*"
+    commands:
+      - tapOn: "Open"
 # The session ended at the site: the reader sees the sign-in page; the page says so; he signs in again; the same share goes on.
 - extendedWaitUntil:
     visible: ".*sign-in ended.*"

@@ -10,6 +10,16 @@ appId: net.studioedge.tearsheet.collector
       visible: "Open in.*"
     commands:
       - tapOn: "Open"
+# the question can come a second time (run 47766954064: the first tap was not enough)
+- extendedWaitUntil:
+    visible: "Open in.*"
+    timeout: 4000
+    optional: true
+- runFlow:
+    when:
+      visible: "Open in.*"
+    commands:
+      - tapOn: "Open"
 # COLD START, NOT signed in: the public page step gives the media; no sign-in offer; the selection page shows 3 of 3.
 - extendedWaitUntil:
     visible: "Save 3"
