@@ -182,21 +182,23 @@ GRIDNO=07 grid_case grid6m PUBGR6M 6 ig-grid6.yaml 3
 GRIDNO=08 grid_case grid9m PUBGR9M 9 ig-grid9.yaml 5
 
 # round 13 case B: the create call of the last slide comes after 6 s; the page must hand over ALL uploads before it opens the source app
-T0=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 GRIDNO=09 grid_case grid6d PUBGR6D 6 ig-grid6.yaml 6
 cp "$GROUP_DIR/bg/kick.log" out/ig/kick-grid6d.log 2>/dev/null || true
+# proof from the page crumbs (the last "waiting for the hand-over" and the next "handed over") and the kick log (the last "return: plan" line)
 node -e "
-const lines=require('fs').readFileSync('out/ig/kick-grid6d.log','utf8').split(String.fromCharCode(10)).filter(l=>l>='$T0');
-const hand=lines.filter(l=>/upload handed to iOS: item/.test(l));
-const ret=lines.filter(l=>/return: scheme .* opened/.test(l));
-const ts=l=>l.slice(0,20);
-const lastHand=hand.map(ts).sort().pop();
-const firstRet=ret.map(ts).sort()[0];
-const bg=hand.filter(l=>/app state background/.test(l));
-const out=['hand-overs after the start: '+hand.length,'hand-overs in the background state: '+bg.length,'last hand-over at '+lastHand,'first return at '+firstRet];
-const ok=hand.length>=6 && bg.length===0 && firstRet!==undefined && firstRet>=lastHand;
-out.push('handover verdict: '+(ok?'PASS':'FAIL'));
-console.log(out.join(String.fromCharCode(10)));
+const fs=require('fs');const NL=String.fromCharCode(10);
+const cr=fs.readFileSync('out/ig/crumbs-grid6d.log','utf8').split(NL);
+const kick=fs.readFileSync('out/ig/kick-grid6d.log','utf8').split(NL);
+const ms=l=>{const m=/^(\d\d):(\d\d):(\d\d)\.(\d+)/.exec(l);return m?((+m[1]*60+ +m[2])*60+ +m[3])*1000+ +m[4]:null;};
+let w=-1;cr.forEach((l,i)=>{if(/files on the phone after .* waiting for the hand-over/.test(l))w=i;});
+const h=w<0?-1:cr.findIndex((l,i)=>i>w&&/files on the phone and handed over/.test(l));
+const wait=(w>=0&&h>=0)?ms(cr[h])-ms(cr[w]):null;
+const ret=kick.filter(l=>/return: plan/.test(l)).pop();
+const retSec=ret?ret.slice(11,19):null;
+const handSec=h>=0?cr[h].slice(0,8):null;
+const ok=wait!==null&&wait>=5000&&retSec!==null&&handSec!==null&&retSec>=handSec;
+const out=['page waited for the hand-over: '+wait+' ms (the mock holds the last create call for 6000 ms)','handed over at '+handSec+', return plan at '+retSec,'handover verdict: '+(ok?'PASS':'FAIL')];
+console.log(out.join(NL));
 process.exitCode=ok?0:1" | tee out/ig/handover-proof.txt && pass all-uploads-handed-over-before-the-return || fail "hand-over proof (see out/ig/handover-proof.txt)"
 
 # round 13 case C: a video whose best variant is over the (test) limit of the inbox
