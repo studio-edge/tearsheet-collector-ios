@@ -31,5 +31,12 @@ appId: net.studioedge.tearsheet.collector
       id: "slide-tile-6-of-6"
     timeout: 20000
 - takeScreenshot: ig-grid6-last
-- tapOn: "Save 6"
 - waitForAnimationToEnd
+- repeat:
+    while:
+      visible: "Save 6"
+    times: 4
+    commands:
+      - tapOn: "Save 6"
+      - waitForAnimationToEnd:
+          timeout: 4000

@@ -178,7 +178,7 @@ export async function startMockIg(opts: MockIgOptions = {}): Promise<MockIg> {
       return res.end(CUTBODY);
     }
     if (path === '/media/cut2-low.mp4') stats.mediaLog.push({ path, range: null, sentBytes: MP4.length, cut: false });
-    const sd = /^\/media\/(slow|deny)-.*\.jpg$/.exec(path);
+    const sd = /^\/media\/(slow|deny)-.*-(small|cover)\.jpg$/.exec(path);
     if (sd) {
       // round 13: a thumbnail that comes late (the first request after 5 s) or that is refused (the first 3 requests)
       const n = (stats.media[path] = (stats.media[path] ?? 0) + 1);

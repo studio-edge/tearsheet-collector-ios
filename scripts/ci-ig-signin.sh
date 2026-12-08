@@ -75,7 +75,7 @@ wait_group() { # name key count: poll up to 600 s; one line per group in out/ig/
   local name="$1" key="$2" want="$3" code="${2#ig:}" t0 t1 found=0 secs
   t0="$(grep -F "$code" out/ig/times.txt | tail -1 | awk '{print $3}')"
   [ -z "$t0" ] && t0="$(now)"
-  for _ in $(seq 1 200); do
+  for _ in $(seq 1 100); do
     found="$(group_count "$key")"
     if [ "$found" = "$want" ]; then
       t1="$(now)"; secs="$(python3 -c "print('%.1f' % ($t1 - $t0))")"
@@ -91,7 +91,7 @@ wait_group() { # name key count: poll up to 600 s; one line per group in out/ig/
   cp "$GROUP_DIR/state/queue.v1.json" "out/ig/timeout-$code-queue.json" 2>/dev/null || true
   cp "$DATA/Documents/crumbs.log" "out/ig/timeout-$code-crumbs.log" 2>/dev/null || true
   cp "$GROUP_DIR/bg/kick.log" "out/ig/timeout-$code-kick.log" 2>/dev/null || true
-  fail "$name (group $key has $found, wanted $want after 600 s)"
+  fail "$name (group $key has $found, wanted $want after 300 s)"
 }
 ig_num() { ig_stats | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s)[process.argv[1]]))" "$1"; }
 
@@ -143,7 +143,7 @@ console.log(lines.join(String.fromCharCode(10))); process.exitCode=ok?0:1" | tee
 # round 12 case 2: every download of the best variant is cut: the retry page has the two buttons (flow), the lower variant is tried after the third failure, the item is saved from it
 share cut2 20261207-150002-CUTTWOAA PUBCUT2 ig-cut2.yaml
 CUT2=fail
-for _ in $(seq 1 200); do
+for _ in $(seq 1 100); do
   inbox_stats > out/ig/cut2-inbox.json
   if node -e "const ib=require('./out/ig/cut2-inbox.json');process.exit(ib.items.some(i=>(i.name||'').includes('PUBCUT2')&&i.size>0)?0:1)"; then CUT2=ok; break; fi
   sleep 3
