@@ -268,7 +268,7 @@ export default function SharePage({ link, state, onClose }: Props) {
             {footer}
           </ScrollView>
         )}
-        <View style={styles.buttons}>
+        <View style={styles.buttons} onTouchStart={() => crumb('share page: touch on the button bar')}>
           <Button title={saveButtonText(count)} disabled={count === 0} onPress={() => void startSave([...selected], detailsFromFields(fields))} />
           <Button title="Cancel" onPress={() => void (async () => { savedOnce.current = true; await core.cancelShare(link.id); await goBack(); })()} />
         </View>

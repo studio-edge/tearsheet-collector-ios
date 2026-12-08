@@ -5,7 +5,14 @@ appId: net.studioedge.tearsheet.collector
 - extendedWaitUntil:
     visible: "Save 1"
     timeout: 90000
-- tapOn: "Save 1"
+- repeat:
+    while:
+      visible: "Save 1"
+    times: 4
+    commands:
+      - tapOn: "Save 1"
+      - waitForAnimationToEnd:
+          timeout: 4000
 - extendedWaitUntil:
     visible: "Back to .*"
     timeout: 120000

@@ -19,5 +19,11 @@ appId: net.studioedge.tearsheet.collector
     visible: "Save 3"
     timeout: 60000
 - takeScreenshot: ig-selection-after-ended
-- tapOn: "Save 3"
-- waitForAnimationToEnd
+- repeat:
+    while:
+      visible: "Save 3"
+    times: 4
+    commands:
+      - tapOn: "Save 3"
+      - waitForAnimationToEnd:
+          timeout: 4000
