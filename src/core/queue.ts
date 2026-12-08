@@ -8,6 +8,7 @@ import { diagText, itemErrorFor, outcomeText, readerDecision, type ReaderResult 
 import { resolveLink, type CoverOnlyHook, type Pause } from './resolver';
 import { sharedSlideOfX } from './xresolver';
 import {
+  INBOX_MAX_BYTES,
   RETRY_WAITS_MS,
   type Details,
   type GroupInfo,
@@ -62,6 +63,10 @@ export interface QueueEnv {
   onChange?(): void;
   /** Round 9: the state of the app now: 'active', 'inactive', 'background' (for the upload log). */
   appState?(): string;
+  /** Round 13: a line for the kick log of the Share report (native). */
+  kickLog?(line: string): void;
+  /** Round 13: the largest file that the inbox accepts (default INBOX_MAX_BYTES; a test build can lower it). */
+  maxFileBytes?(): number;
   /**
    * Round 10 (B82): the signed-in page reader. Used only for an Instagram post that the public route did not give, while the
    * app is in front (a page load needs a web view), once for one share. Not given = never used.
@@ -544,6 +549,27 @@ export class Queue {
 
   private async fail(it: QueueItem, e: unknown): Promise<void> {
     this.note(it, 'error', e instanceof Error ? e.message.slice(0, 200) : String(e).slice(0, 200), { http: e instanceof ApiError ? e.status : undefined });
+    if (e instanceof ApiError && e.status === 413 && it.source.type === 'remote' && it.source.alt && it.source.alt.length > 0) {
+      // Round 13: the inbox refused the file (over 200 MB). The file is deleted from the phone, the next lower variant is downloaded.
+      const src = it.source;
+      for (const p of [it.localPath, `${this.env.mediaDir}/${it.id}.download`]) if (p) await this.fs.remove(p).catch(() => undefined);
+      let host = '';
+      try {
+        host = new URL(src.url).host;
+      } catch {
+        host = '';
+      }
+      this.note(it, 'variant', 'the inbox refused the file (over the limit), next lower variant', { http: 413, bytes: it.meta?.size, native: JSON.stringify({ host, left: src.alt!.length - 1 }) });
+      it.source = { ...src, url: src.alt![0], alt: src.alt!.slice(1), bitrate: undefined };
+      it.phase = 'new';
+      it.meta = undefined;
+      it.upload = undefined;
+      it.localPath = undefined;
+      it.status = 'queued';
+      it.reason = undefined;
+      it.nextAt = this.env.now();
+      return;
+    }
     if (e instanceof ApiError) {
       if (e.authFailed) {
         this.authRequired = true;
@@ -621,11 +647,13 @@ export class Queue {
     if (src.type === 'remote') {
       await this.fs.mkdirs(this.env.mediaDir);
       const tmp = `${this.env.mediaDir}/${it.id}.download`;
+      await this.pickVariantUnderLimit(it);
+      const src2 = it.source.type === 'remote' ? it.source : src;
       let res;
       this.note(it, 'download', 'start', { path: tmp });
       const dlStart = this.env.now();
       try {
-        res = await this.fs.download(src.url, tmp, { ...(this.env.downloadHeaders ?? {}), ...(src.headers ?? {}) }, undefined);
+        res = await this.fs.download(src2.url, tmp, { ...(this.env.downloadHeaders ?? {}), ...(src2.headers ?? {}) }, undefined);
       } catch (e) {
         const text = String((e as Error)?.message ?? e);
         const info = downloadErrorInfo(text);
@@ -895,6 +923,36 @@ export class Queue {
     await this.save();
   }
 
+  /**
+   * Round 13: the inbox refuses a file over 200 MB (HTTP 413 TOO_LARGE). A video with lower variants asks the media host for the size of
+   * the chosen variant first (ONE HEAD request per variant; the answer needs a Content-Length) and takes the next lower variant while
+   * the size is over the limit. When the size is not known the download goes on, and a 413 of the inbox takes the next lower variant (see `fail`).
+   */
+  private async pickVariantUnderLimit(it: QueueItem): Promise<void> {
+    for (let guard = 0; guard < 6; guard++) {
+      const src = it.source;
+      if (src.type !== 'remote' || !src.alt || src.alt.length === 0) return;
+      let size: number | null = null;
+      try {
+        const r = await this.env.fetch(src.url, { method: 'HEAD', headers: { ...(this.env.downloadHeaders ?? {}) } });
+        const len = r.status >= 200 && r.status < 300 ? Number(r.headers?.get('content-length') ?? '') : NaN;
+        size = Number.isFinite(len) && len > 0 ? len : null;
+      } catch {
+        size = null;
+      }
+      const limit = this.env.maxFileBytes?.() ?? INBOX_MAX_BYTES;
+      if (size === null || size <= limit) return;
+      let host = '';
+      try {
+        host = new URL(src.url).host;
+      } catch {
+        host = '';
+      }
+      this.note(it, 'variant', 'over the inbox limit, next lower variant', { native: JSON.stringify({ bytes: size, limit, host, left: src.alt.length - 1 }) });
+      it.source = { ...src, url: src.alt[0], alt: src.alt.slice(1), bitrate: undefined };
+    }
+  }
+
   /** A link: resolve to media (becomes 1..N remote items), or keep it as a bookmark. */
   private async resolveAndExpand(it: QueueItem, url: string): Promise<void> {
     // F8: study step 8, 3 seconds between two posts of Instagram.
@@ -1064,7 +1122,12 @@ export class Queue {
     if (client.canHandOff(it.meta)) {
       // Round 9: hand the bytes to an iOS background session and go on. iOS sends them (the app may be in the background);
       // `reap` reads the result later. The server makes the item `ready` itself when the bytes are complete (P10).
-      await client.beginUpload(it.meta, this.res(it.localPath));
+      try {
+        await client.beginUpload(it.meta, this.res(it.localPath));
+      } catch (e) {
+        this.env.kickLog?.(`upload hand-over FAILED: item ${it.id.slice(0, 8)}, app state ${this.env.appState?.() ?? 'unknown'}, ${String((e as Error)?.message ?? e).slice(0, 80).replace(/[^A-Za-z0-9 :,.()-]/g, '?')}`);
+        throw e;
+      }
       it.phase = 'sending';
       it.handedAt = this.env.now();
       this.note(it, 'upload', 'handed to iOS', { bytes: it.meta.size, native: JSON.stringify({ appState: this.env.appState?.() ?? null }) });

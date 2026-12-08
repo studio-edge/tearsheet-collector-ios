@@ -181,13 +181,25 @@ export default function SharePage({ link, state, onClose }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [progress.allSent]);
 
-  // 3. the files are on the phone: go back at once (the upload runs on in the background)
+  // 3. Round 13: go back when EVERY file is handed to the iOS background session. An upload that is handed over after the app
+  //    left the front (real iPhone 2026-12-08, state background) did not run until the next app start. If a hand-over takes
+  //    longer than 10 s after the files are on the phone (server slow, a big file), the page goes back anyway.
   useEffect(() => {
-    if (phase !== 'saving' || !progress.onPhone || goneBack.current) return;
-    crumb(`share page: files on the phone after ${Date.now() - startedAt.current} ms`);
-    void goBack();
+    if (phase !== 'saving' || goneBack.current) return;
+    if (progress.handedOff) {
+      crumb(`share page: files on the phone and handed over after ${Date.now() - startedAt.current} ms`);
+      void goBack();
+      return;
+    }
+    if (!progress.onPhone) return;
+    crumb(`share page: files on the phone after ${Date.now() - startedAt.current} ms, waiting for the hand-over`);
+    const t = setTimeout(() => {
+      crumb('share page: hand-over not finished after 10 s, going back');
+      void goBack();
+    }, 10_000);
+    return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, progress.onPhone]);
+  }, [phase, progress.onPhone, progress.handedOff]);
 
   const pct = Math.round(progress.fraction * 100);
   const attention = progress.state === 'attention';

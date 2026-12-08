@@ -153,6 +153,8 @@ export interface ShareProgress {
   retrying?: boolean;
   /** Round 12: every file of the share is sent to the PC (the background task of the page can end). */
   allSent?: boolean;
+  /** Round 13: every file of the share is handed to the iOS background session or sent (the page may open the source app). */
+  handedOff?: boolean;
 }
 
 /** Share of the page work done by one item. The page ends when the file is on the phone (prepared); the upload runs after it. */
@@ -199,7 +201,7 @@ export function shareProgress(items: QueueItem[], id: string, src: ShareSource, 
     // What is true now: the files are on the phone; the upload runs in the background (never "sent" before the bytes are sent)
     const title = sent === mine.length ? 'Sent to your PC' : 'Saved on the phone';
     const detail = sent === mine.length ? (mine.length > 1 ? `${mine.length} items sent to your PC` : 'Sent to your PC') : `The upload to your PC runs in the background (${sent} of ${mine.length} sent).`;
-    return { state: 'done', fraction: 1, title, detail, count: mine.length, onPhone: true, allSent: sent === mine.length };
+    return { state: 'done', fraction: 1, title, detail, count: mine.length, onPhone: true, allSent: sent === mine.length, handedOff: mine.every((i) => ['sending', 'uploaded', 'done'].includes(i.phase)) };
   }
   const retry = mine.find((i) => i.status === 'retry');
   const isLink = mine.some((i) => i.source.type === 'link');

@@ -58,7 +58,7 @@ export interface MethodResult {
 
 export type FetchFn = (
   url: string,
-  init: { headers: Record<string, string> },
+  init: { headers: Record<string, string>; method?: string },
 ) => Promise<{ status: number; text(): Promise<string>; headers?: { get(name: string): string | null } }>;
 
 export function isInstagramUrl(value: string): boolean {

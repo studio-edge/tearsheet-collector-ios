@@ -157,6 +157,21 @@ createServer(async (req, res) => {
     mem.files.delete(key);
     return send(r.status, r.body);
   }
+  // round 13 (tests only): a file over the (test) limit is refused like the real inbox does (413 TOO_LARGE); the create call of the last
+  // slide of PUBGR6D comes after 6 s (the last file is handed over late)
+  if (req.method === 'POST' && /\/v1\/phone\/items$/.test(path) && body.length) {
+    try {
+      const meta = JSON.parse(body.toString('utf8'));
+      const nm = String(meta.name ?? '');
+      if (nm.includes('PUBCAP2') && Number(meta.size ?? 0) > 2_000_000) {
+        hit('toolarge');
+        return send(413, JSON.stringify({ error: { code: 'TOO_LARGE', message: 'This file is over 200 MB.' } }));
+      }
+      if (nm.includes('PUBGR6D') && nm.includes('6 of 6')) await new Promise((r) => setTimeout(r, 6000));
+    } catch {
+      /* not JSON */
+    }
+  }
   const r = await fake.fetch(url, { method: req.method, headers, body: body.length ? body.toString('utf8') : undefined });
   send(r.status, await r.text(), r.headers.get('etag') ? { etag: r.headers.get('etag') as string } : {});
 }).listen(port, '127.0.0.1', () => console.log(`mock inbox server on ${port}, token ${fake.token.slice(0, 8)}...`));

@@ -12,7 +12,7 @@ import { IPHONE_SAFARI_UA } from '../fetchlab/methods';
 import { once } from '../core/once';
 import { Queue, type QueueEnv } from '../core/queue';
 import { itemsOfRecord } from '../core/shareflow';
-import { DEFAULT_SETTINGS, type Catalog, type Details, type Pairing, type QueueItem, type Settings } from '../core/types';
+import { DEFAULT_SETTINGS, INBOX_MAX_BYTES, type Catalog, type Details, type Pairing, type QueueItem, type Settings } from '../core/types';
 import { parseRecord } from '../inbox/record';
 import { nativeBackground } from '../../modules/tearsheet-background';
 import { groupDirectory } from './group';
@@ -103,6 +103,8 @@ export class AppCore {
       downloadHeaders: { 'User-Agent': IPHONE_SAFARI_UA },
       onChange: () => this.emit(),
       appState: () => String(AppState.currentState),
+      kickLog: (line) => void nativeBackground?.log(line).catch(() => undefined),
+      maxFileBytes: () => (testHostAllowed() && this.settings.testMaxBytes ? this.settings.testMaxBytes : INBOX_MAX_BYTES),
       igReader: { signedIn: async () => (await igSession.load()).signedIn, read: (u, k, st) => readInstagramPost(u, k, st), forget: (k) => forgetShare(k) },
     };
     this.queue = new Queue(env);

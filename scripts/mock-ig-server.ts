@@ -32,7 +32,7 @@ export interface MockIgOptions {
 export interface MockIg {
   origin: string;
   port: number;
-  stats: { loads: Record<string, number>; infoRequests: { id: string; hadAppId: boolean; csrfMatched: boolean }[]; posts: number; publicPosts: number; embedRequests: number; embedWithSession: number; byCode: Record<string, { signed: number; nocookie: number }>; media: Record<string, number>; mediaLog: { path: string; range: string | null; sentBytes: number; cut: boolean }[] };
+  stats: { loads: Record<string, number>; infoRequests: { id: string; hadAppId: boolean; csrfMatched: boolean }[]; posts: number; publicPosts: number; embedRequests: number; embedWithSession: number; byCode: Record<string, { signed: number; nocookie: number }>; media: Record<string, number>; mediaLog: { path: string; range: string | null; sentBytes: number; cut: boolean; method?: string }[] };
   close(): Promise<void>;
 }
 
@@ -59,7 +59,7 @@ export async function startMockIg(opts: MockIgOptions = {}): Promise<MockIg> {
   });
   const post = (code: string): Record<string, unknown> | null => {
     const base = { code, user: { username: 'example_studio' }, caption: { text: caption } };
-    const g = /^PUBGR(\d)([ABCL])$/.exec(code);
+    const g = /^PUBGR(\d)([ABCLMD])$/.exec(code);
     if (g) {
       // round 13: carousels of 6 and 9 slides, pictures and videos mixed (every third slide is a video). A = normal thumbnails,
       // B = the thumbnails of some slides come after 5 s, C = the thumbnails of some slides are refused (3 times, then given), L = as A
@@ -91,6 +91,9 @@ export async function startMockIg(opts: MockIgOptions = {}): Promise<MockIg> {
         return { ...base, media_type: 8, carousel_media: [picItem(code.toLowerCase() + 'a'), vidItem(code.toLowerCase() + 'b'), picItem(code.toLowerCase() + 'c')] };
       case 'PUBCUT1':
       case 'PUBCUT2':
+        return { ...base, ...vidItem(code.toLowerCase().replace('pub', '')) };
+      case 'PUBCAP1':
+      case 'PUBCAP2':
         return { ...base, ...vidItem(code.toLowerCase().replace('pub', '')) };
       case 'PUBV1':
         return { ...base, media_type: 8, carousel_media: [picItem('pv1a'), vidItem('pv1b'), picItem('pv1c')] };
@@ -144,6 +147,21 @@ export async function startMockIg(opts: MockIgOptions = {}): Promise<MockIg> {
       res.writeHead(200);
       return res.end('ok');
     }
+    if (path === '/media/cap1.mp4' || path === '/media/cap2.mp4') {
+      // round 14: a video variant that is larger than the (test) limit of the inbox. cap1 answers a HEAD request with its size; cap2 does not (405)
+      stats.mediaLog.push({ path, range: null, sentBytes: req.method === 'HEAD' ? 0 : CUTBODY.length, cut: false, method: req.method ?? '' });
+      if (req.method === 'HEAD') {
+        if (path === '/media/cap2.mp4') {
+          res.writeHead(405);
+          return res.end();
+        }
+        res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': String(CUTBODY.length) });
+        return res.end();
+      }
+      res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': String(CUTBODY.length) });
+      return res.end(CUTBODY);
+    }
+    if (path === '/media/cap1-low.mp4' || path === '/media/cap2-low.mp4') stats.mediaLog.push({ path, range: null, sentBytes: MP4.length, cut: false, method: req.method ?? '' });
     if (path === '/media/cut1.mp4' || path === '/media/cut2.mp4') {
       // round 12: a download whose connection the server ends in the middle (cut1: the first request only; cut2: every request)
       const n = (stats.media[path] = (stats.media[path] ?? 0) + 1);

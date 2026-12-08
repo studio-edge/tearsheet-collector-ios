@@ -1,0 +1,10 @@
+appId: net.studioedge.tearsheet.collector
+---
+- runFlow: _openin.yaml
+# round 14: a video whose best variant is over the inbox limit: Save 1, the item arrives from the lower variant
+- extendedWaitUntil:
+    visible: "Save 1"
+    timeout: 90000
+- takeScreenshot: ig-cap-selection
+- tapOn: "Save 1"
+- waitForAnimationToEnd

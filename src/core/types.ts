@@ -4,6 +4,8 @@ export const CONTRACT_V = 1;
 export const SINGLE_MAX = 52_428_800; // single PUT up to 50 MB (phone rule)
 export const PART_SIZE = 52_428_800;
 export const FILE_MAX = 209_715_200;
+/** The inbox refuses a file over 200 MB (INBOX_CONTRACT.md: `MEDIA_MAX` 209,715,200 bytes, error TOO_LARGE, HTTP 413). */
+export const INBOX_MAX_BYTES = 209_715_200;
 export const RETRY_WAITS_MS = [5_000, 30_000, 120_000, 600_000, 1_800_000]; // then every 30 min
 
 export type ItemKind = 'image' | 'video' | 'file' | 'link';
@@ -182,6 +184,8 @@ export interface Settings {
   testHost: string;
   /** Test only (the CI simulator build): the selection grid of build-15 and build-16, to show the fault of 2026-12-08 again. */
   legacyGrid?: boolean;
+  /** Test only (the CI simulator build): a small inbox limit, so that a mock file is "over the limit". */
+  testMaxBytes?: number;
   /** Test only: move downloaded files with the JavaScript File.move of expo-file-system (the old way), to reproduce a fault. */
   legacyMove: boolean;
   otaEnabled: boolean;

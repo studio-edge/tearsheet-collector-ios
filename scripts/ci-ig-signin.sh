@@ -43,7 +43,7 @@ now() { python3 -c 'import time;print("%.3f" % time.time())'; }
 share() { # case-name id code flow [path-kind p|reel]
   local name="$1" id="$2" code="$3" flow="$4" kind="${5:-p}"
   stop_app
-  SEED_SETTINGS="{\"forceBackgroundDownload\":false,\"legacyGrid\":${LEGACY:-false}}" SEED_TESTHOST="$IG" SEED_INTERACTIVE=1 SEED_LINK="https://www.instagram.com/$kind/$code/${QS:-}" node scripts/seed-sim-record.mjs "$GROUP_DIR" "$id" >> out/seed.log 2>&1
+  SEED_SETTINGS="{\"forceBackgroundDownload\":false,\"legacyGrid\":${LEGACY:-false},\"testMaxBytes\":${MAXB:-0}}" SEED_TESTHOST="$IG" SEED_INTERACTIVE=1 SEED_LINK="https://www.instagram.com/$kind/$code/${QS:-}" node scripts/seed-sim-record.mjs "$GROUP_DIR" "$id" >> out/seed.log 2>&1
   local t0; t0="$(now)"
   echo "$name open $t0 $id" >> out/ig/times.txt
   xcrun simctl openurl "$UDID" "tearsheetcollector://share?id=$id&src=photos&host=com.apple.mobileslideshow" > "out/ig/$name-openurl.txt" 2>&1 || true
@@ -165,8 +165,8 @@ console.log(lines.join(String.fromCharCode(10))); process.exitCode=ok?0:1" | tee
 
 # round 13: the selection grid. Carousels of 6 and 9 slides, pictures and videos mixed, shared from the LAST slide (as on his phone);
 # (A) normal thumbnails, (B) some thumbnails after 5 s, (C) some thumbnails refused 3 times. Every badge exists, Save N gives N items.
-grid_case() { # name code n flow
-  QS="?img_index=$3" share "$1" "20261208-1500${GRIDNO:-00}-$2" "$2" "$4"
+grid_case() { # name code n flow [img_index, default n]
+  QS="?img_index=${5:-$3}" share "$1" "20261208-1500${GRIDNO:-00}-$2" "$2" "$4"
   wait_group "$1-$3-items-on-server" "ig:$2" "$3"
   grep -h "share page: tiles\|share page: thumb" "out/ig/crumbs-$1.log" | awk '/tiles slides/ {last=$0} {print} END{}' > "out/ig/grid-$1-crumbs.txt" 2>/dev/null || true
 }
@@ -178,6 +178,50 @@ GRIDNO=03 grid_case grid6c PUBGR6C 6 ig-grid6.yaml
 GRIDNO=04 grid_case grid9a PUBGR9A 9 ig-grid9.yaml
 GRIDNO=05 grid_case grid9b PUBGR9B 9 ig-grid9.yaml
 GRIDNO=06 grid_case grid9c PUBGR9C 9 ig-grid9.yaml
+GRIDNO=07 grid_case grid6m PUBGR6M 6 ig-grid6.yaml 3
+GRIDNO=08 grid_case grid9m PUBGR9M 9 ig-grid9.yaml 5
+
+# round 13 case B: the create call of the last slide comes after 6 s; the page must hand over ALL uploads before it opens the source app
+T0=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+GRIDNO=09 grid_case grid6d PUBGR6D 6 ig-grid6.yaml 6
+cp "$GROUP_DIR/bg/kick.log" out/ig/kick-grid6d.log 2>/dev/null || true
+node -e "
+const lines=require('fs').readFileSync('out/ig/kick-grid6d.log','utf8').split(String.fromCharCode(10)).filter(l=>l>='$T0');
+const hand=lines.filter(l=>/upload handed to iOS: item/.test(l));
+const ret=lines.filter(l=>/return: scheme .* opened/.test(l));
+const ts=l=>l.slice(0,20);
+const lastHand=hand.map(ts).sort().pop();
+const firstRet=ret.map(ts).sort()[0];
+const bg=hand.filter(l=>/app state background/.test(l));
+const out=['hand-overs after the start: '+hand.length,'hand-overs in the background state: '+bg.length,'last hand-over at '+lastHand,'first return at '+firstRet];
+const ok=hand.length>=6 && bg.length===0 && firstRet!==undefined && firstRet>=lastHand;
+out.push('handover verdict: '+(ok?'PASS':'FAIL'));
+console.log(out.join(String.fromCharCode(10)));
+process.exitCode=ok?0:1" | tee out/ig/handover-proof.txt && pass all-uploads-handed-over-before-the-return || fail "hand-over proof (see out/ig/handover-proof.txt)"
+
+# round 13 case C: a video whose best variant is over the (test) limit of the inbox
+cap_item() { node -e "const ib=require('./out/ig/cap-inbox.json');process.exit(ib.items.some(i=>(i.name||'').includes('$1')&&i.size===40028)?0:1)"; }
+for CAP in 1 2; do
+  MAXB=2000000 share cap$CAP 20261208-15000$CAP-PUBCAP$CAP PUBCAP$CAP ig-cap.yaml
+  CAPOK=fail
+  for _ in $(seq 1 100); do inbox_stats > out/ig/cap-inbox.json; if cap_item PUBCAP$CAP; then CAPOK=ok; break; fi; sleep 3; done
+  ig_stats > out/ig/cap$CAP-mock-ig.json; inbox_stats > out/ig/cap$CAP-inbox.json
+  cp "$GROUP_DIR/state/queue.v1.json" out/ig/cap$CAP-queue.json 2>/dev/null || true
+  node -e "
+const ig=require('./out/ig/cap$CAP-mock-ig.json'), ib=require('./out/ig/cap$CAP-inbox.json');
+let q={items:[]};try{q=require('./out/ig/cap$CAP-queue.json')}catch(e){}
+const log=ig.mediaLog.filter(m=>m.path.startsWith('/media/cap$CAP'));
+const items=(Array.isArray(q)?q:q.items||[]).filter(i=>(i.recordDir||'').includes('PUBCAP$CAP'));
+const hist=items.flatMap(i=>(i.history||[]).filter(h=>h.step==='variant').map(h=>h.result+' '+(h.native||'')));
+const item=ib.items.filter(i=>(i.name||'').includes('PUBCAP$CAP'));
+const head=log.filter(m=>m.method==='HEAD').length, getBig=log.filter(m=>m.path==='/media/cap$CAP.mp4'&&m.method==='GET').length, getLow=log.filter(m=>m.path==='/media/cap$CAP-low.mp4').length;
+const out=['cap$CAP head requests for the big variant: '+head,'cap$CAP downloads of the big variant: '+getBig,'cap$CAP downloads of the lower variant: '+getLow,'cap$CAP inbox refusals (413): '+((ib.counters||{}).toolarge||0),'cap$CAP history: '+JSON.stringify(hist),'cap$CAP items on the mock inbox: '+JSON.stringify(item.map(i=>({name:i.name,size:i.size,status:i.status})))];
+const known=$CAP===1;
+const ok=item.length===1&&item[0].size===40028&&head===1&&hist.length>=1&&getLow>=1&&(known?getBig===0:(getBig===1&&((ib.counters||{}).toolarge||0)>=1));
+out.push('cap$CAP verdict: '+(ok?'PASS':'FAIL'));
+console.log(out.join(String.fromCharCode(10)));
+process.exitCode=ok?0:1" | tee out/ig/cap$CAP-proof.txt && pass cap$CAP-lower-variant-under-the-limit-saved || fail "cap$CAP proof (see out/ig/cap$CAP-proof.txt)"
+done
 
 # 1. not signed in: offer, sign in on the mock page, the same share goes on, Save 3
 share offer 20261203-140001-GATED1AA GATED1 ig-offer.yaml
