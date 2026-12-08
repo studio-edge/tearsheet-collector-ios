@@ -1,0 +1,12 @@
+appId: net.studioedge.tearsheet.collector
+---
+- runFlow: _openin.yaml
+# round 13 REPRODUCTION (informational): the grid of build-15 and build-16 with the share from slide 6: tile 1/6 is not drawn
+- extendedWaitUntil:
+    visible: "Save 6"
+    timeout: 90000
+- takeScreenshot: ig-grid6-legacy
+- assertVisible:
+    id: "slide-tile-6-of-6"
+- assertNotVisible:
+    id: "slide-tile-1-of-6"

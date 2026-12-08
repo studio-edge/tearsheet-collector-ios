@@ -12,6 +12,7 @@
 //   NOVID001 a video without a file address               CHALL001  redirect to /challenge/ (a security check)
 //   RATE0001 HTTP 429                                     PICONE01  one picture
 //   PUBCUT1 a public single video whose first download the server cuts in the middle; PUBCUT2 cuts every download
+//   PUBGR6A/B/C, PUBGR9A/B/C, PUBGR6L  carousels of 6 and 9 slides, pictures and videos mixed (B: some thumbnails after 5 s, C: some refused 3 times)
 //   PUBV1  a public post: the page holds the data without a sign-in    PUBM1  a public post: only meta tags (og:video)
 //   GATED1 to GATED6  carousel of 3 (picture, video, picture); the public route (/<kind>/<code>/embed/captioned/) gives no video file
 //   POST /__end-session  the session of the phone no longer matches (session ended case)
@@ -58,6 +59,21 @@ export async function startMockIg(opts: MockIgOptions = {}): Promise<MockIg> {
   });
   const post = (code: string): Record<string, unknown> | null => {
     const base = { code, user: { username: 'example_studio' }, caption: { text: caption } };
+    const g = /^PUBGR(\d)([ABCL])$/.exec(code);
+    if (g) {
+      // round 13: carousels of 6 and 9 slides, pictures and videos mixed (every third slide is a video). A = normal thumbnails,
+      // B = the thumbnails of some slides come after 5 s, C = the thumbnails of some slides are refused (3 times, then given), L = as A
+      const n = Number(g[1]);
+      const v = g[2];
+      const slow = new Set(v === 'B' ? (n === 6 ? [1, 2, 5] : [1, 2, 4, 7]) : []);
+      const deny = new Set(v === 'C' ? (n === 6 ? [1, 2, 4] : [1, 2, 3, 6]) : []);
+      const list = Array.from({ length: n }, (_, k) => {
+        const i = k + 1;
+        const name = `${slow.has(i) ? 'slow-' : deny.has(i) ? 'deny-' : ''}g${n}${v.toLowerCase()}-${i}`;
+        return i % 3 === 0 ? vidItem(name) : picItem(name);
+      });
+      return { ...base, media_type: 8, carousel_media: list };
+    }
     if (/^GATED[T0-9]/.test(code)) return { ...base, media_type: 8, carousel_media: [picItem(code.toLowerCase() + 'a'), vidItem(code.toLowerCase() + 'b'), picItem(code.toLowerCase() + 'c')] };
     switch (code) {
       case 'GATEDV1':
@@ -144,6 +160,22 @@ export async function startMockIg(opts: MockIgOptions = {}): Promise<MockIg> {
       return res.end(CUTBODY);
     }
     if (path === '/media/cut2-low.mp4') stats.mediaLog.push({ path, range: null, sentBytes: MP4.length, cut: false });
+    const sd = /^\/media\/(slow|deny)-.*\.jpg$/.exec(path);
+    if (sd) {
+      // round 13: a thumbnail that comes late (the first request after 5 s) or that is refused (the first 3 requests)
+      const n = (stats.media[path] = (stats.media[path] ?? 0) + 1);
+      if (sd[1] === 'deny' && n <= 3) {
+        res.writeHead(403);
+        return res.end();
+      }
+      if (sd[1] === 'slow' && n === 1) {
+        setTimeout(() => {
+          res.writeHead(200, { 'Content-Type': 'image/png' });
+          res.end(PNG);
+        }, 5000);
+        return;
+      }
+    }
     if (path.startsWith('/media/')) {
       res.writeHead(200, { 'Content-Type': path.endsWith('.mp4') ? 'video/mp4' : 'image/png' });
       return res.end(path.endsWith('.mp4') ? MP4 : PNG);

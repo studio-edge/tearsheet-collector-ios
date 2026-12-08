@@ -1,10 +1,12 @@
 // Round 8 and 9: the page that opens after a share. Selection (what to take, folder, tags), then the progress
 // ("Downloading from Instagram"), then back to the source app as soon as the files are on the phone. The upload runs on.
-import { Image } from 'expo-image';
 import { useEffect, useRef, useState } from 'react';
-import { AppState, Button, FlatList, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { AppState, Button, FlatList, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
-import { itemsOfRecord, needsIgSignIn, saveButtonText, selectionText, shareProgress, slideRows, sourceName, toggled, durationText, type ShareLink, type SlideRow } from '../core/shareflow';
+import { itemsOfRecord, needsIgSignIn, saveButtonText, selectionText, shareProgress, slideRows, sourceName, toggled, type ShareLink, type SlideRow } from '../core/shareflow';
+import { chunkRows, thumbCrumb, tilesSummary, type ThumbState } from '../core/tileState';
+import { IG_TEST_BUILD } from '../native/igTestBuild';
+import SlideTile from './SlideTile';
 import { core, type CoreState } from '../native/core';
 import { crumb } from '../native/crumbs';
 import { postRefFromUrl } from '../core/igParse';
@@ -49,6 +51,8 @@ export default function SharePage({ link, state, onClose }: Props) {
   const name = sourceName(link.src, link.host);
   const firstItem = itemsOfRecord(state.items, link.id)[0];
   const sourceLink = firstItem?.linkUrl ?? firstItem?.pending?.pageUrl ?? null;
+  const drawn = useRef(new Set<number>());
+  const thumbs = useRef<Record<number, ThumbState>>({});
   const goneBack = useRef(false);
   const bgTask = useRef<number | null>(null);
   const endTask = () => {
@@ -118,6 +122,23 @@ export default function SharePage({ link, state, onClose }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [link.id]);
 
+  // Round 13: for the Share report, 2.5 s and 8 s after the selection page: how many slides, how many tiles drawn, how the thumbnails stand
+  useEffect(() => {
+    if (phase !== 'select') return;
+    const say = () => {
+      const all = slideRows(core.queue.items, link.id);
+      const states = all.map((r) => thumbs.current[r.slideNo] ?? { status: r.preview ? ('loading' as const) : ('none' as const), tries: r.preview ? 1 : 0, code: null });
+      crumb(tilesSummary(all.length, drawn.current.size, states));
+    };
+    const t1 = setTimeout(say, 2500);
+    const t2 = setTimeout(say, 8000);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, link.id]);
+
   // the hold of the items lasts while this page is open
   useEffect(() => {
     if (phase !== 'select') return;
@@ -176,33 +197,32 @@ export default function SharePage({ link, state, onClose }: Props) {
     const total = rows.length;
     const count = selected.size;
     const sharedRow = Math.max(0, Math.floor(rows.findIndex((r) => r.shared) / COLUMNS));
-    const renderTile = ({ item }: { item: SlideRow }) => {
-      const on = selected.has(item.id);
+    // Round 13: the slide tiles. Every slide has its tile at once (placeholder under the thumbnail); the crumbs say how many were drawn.
+    const tileOf = (item: SlideRow) => {
       const uri = item.preview ? (item.previewIsPath ? 'file://' + core.queue.resolvePath(item.preview).replace(/^file:\/\//, '') : item.preview) : null;
       return (
-        <Pressable
-          onPress={() => setSelected((s) => toggled(s, item.id))}
-          accessibilityRole="button"
-          accessibilityLabel={`slide-tick-${item.slideNo}`}
-          accessibilityState={{ selected: on }}
-          style={[styles.tile, { width: tile, height: tile }, item.shared ? styles.shared : null]}
-        >
-          {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" recyclingKey={item.id} /> : <View style={[StyleSheet.absoluteFill, styles.blank]} />}
-          {!on ? <View style={[StyleSheet.absoluteFill, styles.dim]} /> : null}
-          <View style={[styles.tick, on ? styles.tickOn : null]}>
-            <Text style={styles.tickText}>{on ? '✓' : ''}</Text>
-          </View>
-          {item.kind === 'video' ? (
-            <View style={styles.videoMark}>
-              <Text style={styles.videoText}>{'▶ ' + durationText(item.duration)}</Text>
-            </View>
-          ) : null}
-          <View style={styles.number}>
-            <Text style={styles.videoText}>{item.slideCount > 1 ? `${item.slideNo}/${item.slideCount}` : item.kind === 'link' ? 'link' : ''}</Text>
-          </View>
-        </Pressable>
+        <SlideTile
+          key={item.id}
+          item={item}
+          uri={uri}
+          size={tile}
+          on={selected.has(item.id)}
+          onToggle={() => setSelected((s) => toggled(s, item.id))}
+          onDrawn={(n) => drawn.current.add(n)}
+          onThumb={(n, st) => {
+            thumbs.current[n] = st;
+            crumb(thumbCrumb(n, item.slideCount, st));
+          }}
+        />
       );
     };
+    // TEST ONLY (the CI simulator build with the setting legacyGrid): the grid of build-15 and build-16, to show the fault again
+    const legacy = IG_TEST_BUILD && !!core.settings.legacyGrid;
+    const footer = (
+      <View style={{ paddingVertical: 8 }}>
+        <DetailsFields value={fields} onChange={setFields} catalog={state.catalogFolders || state.catalogTags ? core.catalog : null} show={{ folder: true, tags: true, rating: false, notes: false }} />
+      </View>
+    );
     return (
       <View style={styles.root} testID="share-select" accessibilityLabel="share-select">
         <Text style={styles.heading}>{`Share from ${name}`}</Text>
@@ -211,23 +231,31 @@ export default function SharePage({ link, state, onClose }: Props) {
           <Button title="Select none" onPress={() => setSelected(new Set())} />
           <Text accessibilityLabel={`selected-count ${count} of ${total}`}>{selectionText(count, total)}</Text>
         </View>
-        <FlatList
-          data={rows}
-          keyExtractor={(r) => r.id}
-          numColumns={COLUMNS}
-          renderItem={renderTile}
-          columnWrapperStyle={{ gap: GAP }}
-          contentContainerStyle={{ gap: GAP }}
-          style={styles.grid}
-          getItemLayout={(_, index) => ({ length: tile + GAP, offset: (tile + GAP) * Math.floor(index / COLUMNS), index })}
-          initialScrollIndex={sharedRow * COLUMNS < rows.length ? sharedRow * COLUMNS : 0}
-          initialNumToRender={12}
-          ListFooterComponent={
-            <View style={{ paddingVertical: 8 }}>
-              <DetailsFields value={fields} onChange={setFields} catalog={state.catalogFolders || state.catalogTags ? core.catalog : null} show={{ folder: true, tags: true, rating: false, notes: false }} />
-            </View>
-          }
-        />
+        {legacy ? (
+          <FlatList
+            data={rows}
+            keyExtractor={(r) => r.id}
+            numColumns={COLUMNS}
+            renderItem={({ item }) => tileOf(item)}
+            columnWrapperStyle={{ gap: GAP }}
+            contentContainerStyle={{ gap: GAP }}
+            style={styles.grid}
+            getItemLayout={(_, index) => ({ length: tile + GAP, offset: (tile + GAP) * Math.floor(index / COLUMNS), index })}
+            initialScrollIndex={sharedRow * COLUMNS < rows.length ? sharedRow * COLUMNS : 0}
+            initialNumToRender={12}
+            ListFooterComponent={footer}
+          />
+        ) : (
+          // The grid is a plain scrolling list of rows: no virtual window, no fixed row height, no start offset. It starts at slide 1.
+          <ScrollView style={styles.grid} testID="share-grid" contentContainerStyle={{ gap: GAP }} keyboardShouldPersistTaps="handled">
+            {chunkRows(rows, COLUMNS).map((line, ri) => (
+              <View key={ri} style={{ flexDirection: 'row', gap: GAP }}>
+                {line.map((item) => tileOf(item))}
+              </View>
+            ))}
+            {footer}
+          </ScrollView>
+        )}
         <View style={styles.buttons}>
           <Button title={saveButtonText(count)} disabled={count === 0} onPress={() => void startSave([...selected], detailsFromFields(fields))} />
           <Button title="Cancel" onPress={() => void (async () => { savedOnce.current = true; await core.cancelShare(link.id); await goBack(); })()} />

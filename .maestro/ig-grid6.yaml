@@ -1,0 +1,35 @@
+appId: net.studioedge.tearsheet.collector
+---
+- runFlow: _openin.yaml
+# round 13: every slide has its tile, in order, with its badge (also when a thumbnail is late or refused); the grid scrolls; Save N saves all
+- extendedWaitUntil:
+    visible: "Save 6"
+    timeout: 90000
+- scrollUntilVisible:
+    element:
+      id: "slide-tile-1-of-6"
+    timeout: 20000
+- takeScreenshot: ig-grid6-first
+- scrollUntilVisible:
+    element:
+      id: "slide-tile-2-of-6"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "slide-tile-3-of-6"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "slide-tile-4-of-6"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "slide-tile-5-of-6"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "slide-tile-6-of-6"
+    timeout: 20000
+- takeScreenshot: ig-grid6-last
+- tapOn: "Save 6"
+- waitForAnimationToEnd

@@ -43,7 +43,7 @@ now() { python3 -c 'import time;print("%.3f" % time.time())'; }
 share() { # case-name id code flow [path-kind p|reel]
   local name="$1" id="$2" code="$3" flow="$4" kind="${5:-p}"
   stop_app
-  SEED_SETTINGS='{"forceBackgroundDownload":false}' SEED_TESTHOST="$IG" SEED_INTERACTIVE=1 SEED_LINK="https://www.instagram.com/$kind/$code/" node scripts/seed-sim-record.mjs "$GROUP_DIR" "$id" >> out/seed.log 2>&1
+  SEED_SETTINGS="{\"forceBackgroundDownload\":false,\"legacyGrid\":${LEGACY:-false}}" SEED_TESTHOST="$IG" SEED_INTERACTIVE=1 SEED_LINK="https://www.instagram.com/$kind/$code/${QS:-}" node scripts/seed-sim-record.mjs "$GROUP_DIR" "$id" >> out/seed.log 2>&1
   local t0; t0="$(now)"
   echo "$name open $t0 $id" >> out/ig/times.txt
   xcrun simctl openurl "$UDID" "tearsheetcollector://share?id=$id&src=photos&host=com.apple.mobileslideshow" > "out/ig/$name-openurl.txt" 2>&1 || true
@@ -52,7 +52,7 @@ share() { # case-name id code flow [path-kind p|reel]
   run_limited "out/ig/maestro-$name.log" maestro --device "$UDID" test --format junit --output "out/ig/maestro-$name.xml" --test-output-dir "out/screens/maestro-$name" ".maestro/$flow" || rc=$?
   flow_secs "$name" $(( $(date +%s) - f0 ))
   tail -12 "out/ig/maestro-$name.log"
-  [ "$rc" = "0" ] && pass "flow-$name" || fail "flow-$name"
+  if [ -n "${INFO_ONLY:-}" ]; then echo "INFO $name: flow exit $rc (0 = the fault was reproduced)" | tee -a out/ig/status.txt; else [ "$rc" = "0" ] && pass "flow-$name" || fail "flow-$name"; fi
   cp "$DATA/Documents/crumbs.log" "out/ig/crumbs-$name.log" 2>/dev/null || true
 }
 share_warm() { # like share, but the app is not ended first
@@ -162,6 +162,22 @@ const lines=['cut2 requests for the best variant (all cut): '+best.length,'cut2 
 const ok=best.length>=3 && best.every(m=>m.cut) && low.length>=1 && item.length===1 && item[0].size>0;
 lines.push('cut2 verdict: '+(ok?'PASS':'FAIL'));
 console.log(lines.join(String.fromCharCode(10))); process.exitCode=ok?0:1" | tee out/ig/cut2-proof.txt && pass cut2-lower-variant-after-the-third-failure-and-saved || fail "cut2 proof (see out/ig/cut2-proof.txt)"
+
+# round 13: the selection grid. Carousels of 6 and 9 slides, pictures and videos mixed, shared from the LAST slide (as on his phone);
+# (A) normal thumbnails, (B) some thumbnails after 5 s, (C) some thumbnails refused 3 times. Every badge exists, Save N gives N items.
+grid_case() { # name code n flow
+  QS="?img_index=$3" share "$1" "20261208-1500${GRIDNO:-00}-$2" "$2" "$4"
+  wait_group "$1-$3-items-on-server" "ig:$2" "$3"
+  grep -h "share page: tiles\|share page: thumb" "out/ig/crumbs-$1.log" | awk '/tiles slides/ {last=$0} {print} END{}' > "out/ig/grid-$1-crumbs.txt" 2>/dev/null || true
+}
+# the fault of build-15 and build-16 on the same binary (test-only switch): informational
+LEGACY=true INFO_ONLY=1 QS="?img_index=6" share grid6-legacy 20261208-150099-PUBGR6L PUBGR6L ig-grid6-legacy.yaml
+GRIDNO=01 grid_case grid6a PUBGR6A 6 ig-grid6.yaml
+GRIDNO=02 grid_case grid6b PUBGR6B 6 ig-grid6.yaml
+GRIDNO=03 grid_case grid6c PUBGR6C 6 ig-grid6.yaml
+GRIDNO=04 grid_case grid9a PUBGR9A 9 ig-grid9.yaml
+GRIDNO=05 grid_case grid9b PUBGR9B 9 ig-grid9.yaml
+GRIDNO=06 grid_case grid9c PUBGR9C 9 ig-grid9.yaml
 
 # 1. not signed in: offer, sign in on the mock page, the same share goes on, Save 3
 share offer 20261203-140001-GATED1AA GATED1 ig-offer.yaml

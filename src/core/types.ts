@@ -180,6 +180,8 @@ export interface Settings {
   otaUrl: string;
   /** Test only: when set, requests to https://www.instagram.com/ go to this address (the mock server of the simulator tests). */
   testHost: string;
+  /** Test only (the CI simulator build): the selection grid of build-15 and build-16, to show the fault of 2026-12-08 again. */
+  legacyGrid?: boolean;
   /** Test only: move downloaded files with the JavaScript File.move of expo-file-system (the old way), to reproduce a fault. */
   legacyMove: boolean;
   otaEnabled: boolean;
