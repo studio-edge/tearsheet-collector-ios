@@ -131,6 +131,8 @@ export async function startMockIg(opts: MockIgOptions = {}): Promise<MockIg> {
       return res.end(JSON.stringify(stats));
     }
     if (path === '/accounts/login/') {
+      if (req.method === 'POST') (stats as any).loginPosts = ((stats as any).loginPosts ?? 0) + 1;
+      else (stats as any).loginGets = ((stats as any).loginGets ?? 0) + 1;
       if (req.method === 'POST') {
         req.resume();
         res.writeHead(302, { Location: '/', 'Set-Cookie': [`mocksession=${session}; HttpOnly; Path=/; Max-Age=86400`, `csrftoken=${csrf}; Path=/; Max-Age=86400`] });

@@ -21,6 +21,15 @@ interface Props {
   inline?: boolean;
 }
 
+// Only the PATH of an address goes to the crumbs (no query, no host, no cookie).
+function pathOf(u: string): string {
+  try {
+    return new URL(u).pathname.slice(0, 40);
+  } catch {
+    return '(none)';
+  }
+}
+
 export default function IgSignInModal({ visible, startPath, onClose, inline }: Props) {
   const phase = useRef<SignInPhase>('start');
   const [shown, setShown] = useState<SignInPhase>('start');
@@ -29,7 +38,7 @@ export default function IgSignInModal({ visible, startPath, onClose, inline }: P
   const content = (
     <SafeAreaView style={{ flex: 1, backgroundColor: 'white' }}>
       <View style={{ padding: 8 }}>
-        <Button title={shown === 'signed-in' ? 'Done' : 'Close'} onPress={() => onClose(phase.current === 'signed-in')} />
+        <Button title={shown === 'signed-in' ? 'Done' : 'Close'} onPress={() => { crumb(`sign-in view: ${shown === 'signed-in' ? 'Done' : 'Close'} pressed, phase ${phase.current}`); onClose(phase.current === 'signed-in'); }} />
       </View>
       {visible ? (
         <WebView
@@ -38,9 +47,13 @@ export default function IgSignInModal({ visible, startPath, onClose, inline }: P
           incognito={false}
           javaScriptEnabled
           onShouldStartLoadWithRequest={(r) => allowedTarget(r.url)}
-          onLoadEnd={() => crumb('sign-in view: page loaded')}
+          onLoadStart={(e) => crumb(`sign-in view: load start ${pathOf(e.nativeEvent.url)}`)}
+          onLoadEnd={(e) => crumb(`sign-in view: page loaded ${pathOf(e.nativeEvent.url)}`)}
+          onError={(e) => crumb(`sign-in view: load error code=${e.nativeEvent.code}`)}
+          onHttpError={(e) => crumb(`sign-in view: http error ${e.nativeEvent.statusCode}`)}
           onNavigationStateChange={(n) => {
             const next = nextPhase(phase.current, n.url, originHost);
+            crumb(`sign-in view: navigation ${pathOf(n.url)} loading=${n.loading ? 1 : 0} phase ${phase.current} -> ${next}`);
             if (next !== phase.current) {
               phase.current = next;
               setShown(next);

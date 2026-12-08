@@ -54,6 +54,18 @@ share() { # case-name id code flow [path-kind p|reel]
   tail -12 "out/ig/maestro-$name.log"
   if [ -n "${INFO_ONLY:-}" ]; then echo "INFO $name: flow exit $rc (0 = the fault was reproduced)" | tee -a out/ig/status.txt; else [ "$rc" = "0" ] && pass "flow-$name" || fail "flow-$name"; fi
   cp "$DATA/Documents/crumbs.log" "out/ig/crumbs-$name.log" 2>/dev/null || true
+  tapinfo "$name" "$id"
+}
+tapinfo() { # name id: INFO line with the number of touches on the button bar and of Save crumbs of this share (taps that one flow needed)
+  node -e "
+const fs=require('fs');const NL=String.fromCharCode(10);
+const L=fs.readFileSync('out/ig/crumbs-$1.log','utf8').split(NL);
+let i=-1;L.forEach((l,k)=>{if(l.includes('share page: start $2'))i=k;});
+const b=i<0?[]:L.slice(i);
+const n=re=>b.filter(l=>re.test(l)).length;
+console.log('INFO tapinfo $1: touches '+n(/touch on the button bar, start/)+', ends '+n(/button bar, end/)+', cancelled '+n(/CANCELLED/)+', Save crumbs '+n(/share page: Save \d+ after/)+', sign-in presses '+n(/sign-in press in/)+', sign-in taps '+n(/sign-in tapped/));
+" | tee -a out/ig/status.txt
+  echo "INFO login requests of the mock sign-in after $1: $(ig_stats | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);console.log('GET '+(j.loginGets||0)+', POST '+(j.loginPosts||0))})")" | tee -a out/ig/status.txt
 }
 share_warm() { # like share, but the app is not ended first
   local name="$1" id="$2" code="$3" flow="$4"
@@ -67,6 +79,7 @@ share_warm() { # like share, but the app is not ended first
   tail -8 "out/ig/maestro-$name.log"
   [ "$rc" = "0" ] && pass "flow-$name" || fail "flow-$name"
   cp "$DATA/Documents/crumbs.log" "out/ig/crumbs-$name.log" 2>/dev/null || true
+  tapinfo "$name" "$id"
 }
 group_count() { # key -> number of items of the group on the mock inbox
   inbox_stats | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).items.filter(i=>i.group===process.argv[1]||(!i.group&&(i.name||'').includes(process.argv[1].replace('ig:','')))).length))" "$1"

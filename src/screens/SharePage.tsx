@@ -61,6 +61,7 @@ export default function SharePage({ link, state, onClose }: Props) {
     if (t !== null) void core.endBackground(t);
   };
   const savedOnce = useRef(false);
+  const scrolling = useRef(false);
   const [signCode, setSignCode] = useState<ReaderCode | null>(null);
   const [signOpen, setSignOpen] = useState(false);
   const [signNote, setSignNote] = useState('');
@@ -259,7 +260,7 @@ export default function SharePage({ link, state, onClose }: Props) {
           />
         ) : (
           // The grid is a plain scrolling list of rows: no virtual window, no fixed row height, no start offset. It starts at slide 1.
-          <ScrollView style={styles.grid} testID="share-grid" contentContainerStyle={{ gap: GAP }} keyboardShouldPersistTaps="handled">
+          <ScrollView style={styles.grid} testID="share-grid" contentContainerStyle={{ gap: GAP }} keyboardShouldPersistTaps="handled" onMomentumScrollBegin={() => { scrolling.current = true; }} onMomentumScrollEnd={() => { scrolling.current = false; }} onScrollBeginDrag={() => { scrolling.current = true; }} onScrollEndDrag={(e) => { if (!e.nativeEvent.velocity || (Math.abs(e.nativeEvent.velocity.y) < 0.05)) scrolling.current = false; }}>
             {chunkRows(rows, COLUMNS).map((line, ri) => (
               <View key={ri} style={{ flexDirection: 'row', gap: GAP }}>
                 {line.map((item) => tileOf(item))}
@@ -268,7 +269,7 @@ export default function SharePage({ link, state, onClose }: Props) {
             {footer}
           </ScrollView>
         )}
-        <View style={styles.buttons} onTouchStart={() => crumb('share page: touch on the button bar')}>
+        <View style={styles.buttons} onTouchStart={() => crumb(`share page: touch on the button bar, start, app ${String(AppState.currentState)}, scrolling ${scrolling.current ? 1 : 0}`)} onTouchEnd={() => crumb('share page: touch on the button bar, end')} onTouchCancel={() => crumb('share page: touch on the button bar, CANCELLED')}>
           <Button title={saveButtonText(count)} disabled={count === 0} onPress={() => void startSave([...selected], detailsFromFields(fields))} />
           <Button title="Cancel" onPress={() => void (async () => { savedOnce.current = true; await core.cancelShare(link.id); await goBack(); })()} />
         </View>
