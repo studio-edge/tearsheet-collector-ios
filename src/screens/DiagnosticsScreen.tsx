@@ -10,6 +10,7 @@ import { readInbox, type InboxResult } from '../inbox/readInbox';
 import { BUILD_TAG } from '../buildInfo';
 import { readAppProfile, runGroupProof, type GroupProof } from '../diag/groupProof';
 import type { ProfileInfo } from '../diag/profile';
+import { touchLog } from '../core/touchRule';
 import { buildReport } from '../diag/report';
 import { nativeBackground } from '../../modules/tearsheet-background';
 import { core } from '../native/core';
@@ -100,6 +101,7 @@ export default function DiagnosticsScreen() {
         catalog: { folders: core.catalog?.folders.length ?? 0, tags: core.catalog?.tags.length ?? 0 },
         lastError: core.lastError,
         selfTest: core.lastSelfTest,
+        touchCancels: touchLog.summary(),
         breadcrumbs: crumbTail(60),
         publicPageStepLab: pageLab,
         instagramSignIn: diagLines(await igSession.load(), await webviewCookieCount(), IG_TEST_MARK),

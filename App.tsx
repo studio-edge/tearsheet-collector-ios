@@ -15,6 +15,7 @@ import SettingsScreen from './src/screens/SettingsScreen';
 import SharePage from './src/screens/SharePage';
 import { IgReaderHost } from './src/native/igWeb';
 import { parseShareLink, type ShareLink } from './src/core/shareflow';
+import { touchLog } from './src/core/touchRule';
 
 // Plain system controls only: function first, design later (DECISIONS item 4).
 type Tab = 'Queue' | 'Gallery' | 'Import' | 'Links' | 'Settings' | 'Diagnostics';
@@ -106,13 +107,20 @@ function AppInner() {
     };
   }, []);
 
+  // Round 13: every cancelled touch of the app (time, screen name, ms since the touch start); the total and the last 10 go to the Share report
+  const onRootTouchStart = useCallback(() => touchLog.start(Date.now()), []);
+  const onRootTouchCancel = useCallback((screen: string) => {
+    const r = touchLog.cancel(Date.now(), screen);
+    crumb(`touch cancelled: screen ${screen}, ${r.ms} ms after the touch start, total ${touchLog.total}`);
+  }, []);
+
   const run = useCallback(() => {
     core.tick();
   }, []);
 
   if (share) {
     return (
-      <SafeAreaView style={styles.root}>
+      <SafeAreaView style={styles.root} onTouchStart={onRootTouchStart} onTouchCancel={() => onRootTouchCancel('share')}>
         <StatusBar style="auto" />
         <SharePage
           key={share.id}
@@ -128,7 +136,7 @@ function AppInner() {
   }
 
   return (
-    <SafeAreaView style={styles.root}>
+    <SafeAreaView style={styles.root} onTouchStart={onRootTouchStart} onTouchCancel={() => onRootTouchCancel(tab)}>
       <StatusBar style="auto" />
       <View style={styles.tabs}>
         {TABS.map((t) => (

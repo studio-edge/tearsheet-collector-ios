@@ -5,6 +5,7 @@ import { AppState, Button, FlatList, Pressable, ScrollView, StyleSheet, useWindo
 
 import { itemsOfRecord, needsIgSignIn, saveButtonText, selectionText, shareProgress, slideRows, sourceName, toggled, type ShareLink, type SlideRow } from '../core/shareflow';
 import { chunkRows, thumbCrumb, tilesSummary, type ThumbState } from '../core/tileState';
+import { cancelledTouchVerdict, distance } from '../core/touchRule';
 import { IG_TEST_BUILD } from '../native/igTestBuild';
 import SlideTile from './SlideTile';
 import { core, type CoreState } from '../native/core';
@@ -62,6 +63,8 @@ export default function SharePage({ link, state, onClose }: Props) {
   };
   const savedOnce = useRef(false);
   const scrolling = useRef(false);
+  // the touch on the Save button (round 13: a short touch that the system cancels counts as a press)
+  const saveTouch = useRef<{ t: number | null; x: number; y: number; move: number; pressed: boolean }>({ t: null, x: 0, y: 0, move: 0, pressed: false });
   const [signCode, setSignCode] = useState<ReaderCode | null>(null);
   const [signOpen, setSignOpen] = useState(false);
   const [signNote, setSignNote] = useState('');
@@ -270,7 +273,38 @@ export default function SharePage({ link, state, onClose }: Props) {
           </ScrollView>
         )}
         <View style={styles.buttons} onTouchStart={() => crumb(`share page: touch on the button bar, start, app ${String(AppState.currentState)}, scrolling ${scrolling.current ? 1 : 0}`)} onTouchEnd={() => crumb('share page: touch on the button bar, end')} onTouchCancel={() => crumb('share page: touch on the button bar, CANCELLED')}>
-          <Button title={saveButtonText(count)} disabled={count === 0} onPress={() => void startSave([...selected], detailsFromFields(fields))} />
+          <Pressable
+            testID="share-save"
+            accessibilityRole="button"
+            accessibilityLabel={saveButtonText(count)}
+            disabled={count === 0}
+            onPress={() => {
+              saveTouch.current.pressed = true;
+              crumb('share page: Save by press');
+              void startSave([...selected], detailsFromFields(fields));
+            }}
+            onTouchStart={(e) => {
+              saveTouch.current = { t: Date.now(), x: e.nativeEvent.pageX, y: e.nativeEvent.pageY, move: 0, pressed: false };
+            }}
+            onTouchMove={(e) => {
+              const s = saveTouch.current;
+              if (s.t !== null) s.move = Math.max(s.move, distance(s.x, s.y, e.nativeEvent.pageX, e.nativeEvent.pageY));
+            }}
+            onTouchCancel={(e) => {
+              const s = saveTouch.current;
+              const move = s.t === null ? 0 : Math.max(s.move, distance(s.x, s.y, e.nativeEvent.pageX, e.nativeEvent.pageY));
+              const v = cancelledTouchVerdict({ downAt: s.t, cancelAt: Date.now(), move, pressed: s.pressed, saved: savedOnce.current });
+              saveTouch.current = { t: null, x: 0, y: 0, move: 0, pressed: false };
+              if (v.save) {
+                crumb(`share page: Save by cancelled short touch (${v.ms} ms, move ${v.move})`);
+                void startSave([...selected], detailsFromFields(fields));
+              } else {
+                crumb(`share page: cancelled touch ignored (${v.ms} ms, move ${v.move}, ${v.why})`);
+              }
+            }}
+          >
+            <Text style={[styles.saveText, count === 0 ? styles.saveOff : null]}>{saveButtonText(count)}</Text>
+          </Pressable>
           <Button title="Cancel" onPress={() => void (async () => { savedOnce.current = true; await core.cancelShare(link.id); await goBack(); })()} />
         </View>
       </View>
@@ -347,6 +381,8 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
   grid: { flex: 1 },
   buttons: { gap: 8 },
+  saveText: { color: '#007aff', fontSize: 18, textAlign: 'center', padding: 8 },
+  saveOff: { color: '#8e8e93' },
   tile: { borderRadius: 6, overflow: 'hidden', backgroundColor: '#8884' },
   shared: { borderWidth: 3, borderColor: '#007aff' },
   blank: { backgroundColor: '#8886' },
