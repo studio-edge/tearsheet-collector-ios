@@ -6,11 +6,25 @@ appId: net.studioedge.tearsheet.collector
     visible: ".*sign-in ended.*"
     timeout: 90000
 - takeScreenshot: ig-session-ended
-- tapOn: "Sign in to Instagram"
+- repeat:
+    while:
+      notVisible: "Mock sign-in"
+    times: 4
+    commands:
+      - tapOn: "Sign in to Instagram"
+      - waitForAnimationToEnd:
+          timeout: 3000
 - extendedWaitUntil:
     visible: "Mock sign-in"
     timeout: 30000
-- tapOn: "Log in"
+- repeat:
+    while:
+      notVisible: "Done"
+    times: 4
+    commands:
+      - tapOn: "Log in"
+      - waitForAnimationToEnd:
+          timeout: 3000
 - extendedWaitUntil:
     visible: "Done"
     timeout: 30000

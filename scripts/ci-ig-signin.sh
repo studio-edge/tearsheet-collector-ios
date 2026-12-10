@@ -63,7 +63,11 @@ const L=fs.readFileSync('out/ig/crumbs-$1.log','utf8').split(NL);
 let i=-1;L.forEach((l,k)=>{if(l.includes('share page: start $2'))i=k;});
 const b=i<0?[]:L.slice(i);
 const n=re=>b.filter(l=>re.test(l)).length;
-console.log('INFO tapinfo $1: touches '+n(/touch on the button bar, start/)+', ends '+n(/button bar, end/)+', cancelled '+n(/CANCELLED/)+', Save crumbs '+n(/share page: Save \d+ after/)+', sign-in presses '+n(/sign-in press in/)+', sign-in taps '+n(/sign-in tapped/));
+console.log('INFO tapinfo $1: touches '+n(/touch on the button bar, start/)+', ends '+n(/button bar, end/)+', cancelled '+n(/CANCELLED/)+', Save crumbs '+n(/share page: Save \d+ after/)+', sign-in presses '+n(/sign-in press in/)+', sign-in taps '+n(/sign-in tapped/)+', Save by press '+n(/Save by press/)+', Save by cancelled short touch '+n(/Save by cancelled short touch/)+', cancelled touches ignored '+n(/cancelled touch ignored/));
+// tries per control = number of Maestro tap commands on it in this flow (a re-tap = more than 1)
+let ml='';try{ml=fs.readFileSync('out/ig/maestro-$1.log','utf8');}catch(e){}
+const c=x=>(ml.match(new RegExp('Tap on '+String.fromCharCode(34)+x+String.fromCharCode(34),'g'))||[]).length;
+console.log('INFO tries $1: Settings '+c('Settings')+', Sign in to Instagram '+c('Sign in to Instagram')+', Log in '+c('Log in')+', Done '+c('Done')+', Save '+c('Save [0-9]')+' (a control with more than 1 was tapped again)');
 " | tee -a out/ig/status.txt
   echo "INFO login requests of the mock sign-in after $1: $(ig_stats | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);console.log('GET '+(j.loginGets||0)+', POST '+(j.loginPosts||0))})")" | tee -a out/ig/status.txt
 }
@@ -263,6 +267,7 @@ stop_app; xcrun simctl launch "$UDID" "$BUNDLE" > /dev/null 2>&1; sleep 6
 rc=0; f0=$(date +%s); run_limited out/ig/maestro-signout.log maestro --device "$UDID" test --test-output-dir out/screens/maestro-signout .maestro/ig-signout.yaml || rc=$?; flow_secs signout $(( $(date +%s) - f0 ))
 tail -8 out/ig/maestro-signout.log
 [ "$rc" = "0" ] && pass flow-signout || fail flow-signout
+echo "INFO tries signout: Settings tapped $(grep -c 'Tap on "Settings"' out/ig/maestro-signout.log) time(s), Sign out tapped $(grep -c 'Tap on "Sign out"' out/ig/maestro-signout.log) time(s)" | tee -a out/ig/status.txt
 share offer-after-signout 20261203-140003-GATED3AA GATED3 ig-offer-cancel.yaml
 
 # 4. session ended at the site: sign in again, then the site ends the session, then a share

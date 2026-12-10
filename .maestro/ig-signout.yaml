@@ -3,7 +3,14 @@ appId: net.studioedge.tearsheet.collector
 - extendedWaitUntil:
     visible: ".*(Paired|Not paired).*"
     timeout: 40000
-- tapOn: "Settings"
+- repeat:
+    while:
+      notVisible: "Pairing"
+    times: 4
+    commands:
+      - tapOn: "Settings"
+      - waitForAnimationToEnd:
+          timeout: 3000
 - scrollUntilVisible:
     element: "Sign out"
 - assertVisible: ".*Signed in since.*"
